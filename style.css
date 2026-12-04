@@ -873,3 +873,8 @@ button,input,label,.tx-row,.asset-main,.cat-tile{touch-action:manipulation;}
 .tx-panel.pad-collapsed .calc-pad > button[data-k]:not(.k-eq){display:none;}
 .acct-card{padding:10px 12px;}
 .transfer-cards .transfer-arrow{font-size:18px;line-height:1;}
+
+/* ===== v36: ปฏิทินเลือกวันในหน้าบันทึกเตี้ยลง เห็นครบทั้งเดือน ===== */
+.tx-middle .date-picker .cal-cell{min-height:40px;padding:2px 1px;}
+.tx-middle .date-picker .dp-head{margin-bottom:2px;}
+.tx-middle .date-picker .dp-quick{margin-top:6px;}

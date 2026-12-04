@@ -8,7 +8,7 @@
  *  4. หลังส่งคิวสำเร็จ จะดึงข้อมูลจริงจากชีตมาทับ เพื่อให้ตัวเลขตรงกับชีตเสมอ (ชีตคือความจริง)
  */
 
-var APP_VERSION = '2026-11-25-pwa-35';
+var APP_VERSION = '2026-12-04-pwa-36';
 
 // ค่าทั่วไปจาก config.js (ไม่มีความลับ) + ลิงก์/โทเค็นที่โหลดจากเครื่องตอนเริ่มระบบ
 var CONFIG = window.MOO_MEE_TANG_CONFIG || {};
@@ -1445,17 +1445,19 @@ function setTxDate(str) {
   $('txDateBtn').title = thaiDateLabel(str);
   $('txDatePicker').hidden = true;
   $('txDateBtn').classList.remove('open');
+  if ($('txPanel')) setPadCollapsed(false);   // เลือกวันแล้ว เอาแป้นตัวเลขกลับมา
   updateScheduleHint();
 }
 
 function toggleDatePicker() {
   var pk = $('txDatePicker');
-  if (!pk.hidden) { pk.hidden = true; $('txDateBtn').classList.remove('open'); return; }
+  if (!pk.hidden) { pk.hidden = true; $('txDateBtn').classList.remove('open'); setPadCollapsed(false); return; }
   var d = parseDateStr($('txDate').value || todayStr());
   datePicker.year = d.getFullYear();
   datePicker.monthIndex = d.getMonth();
   renderDatePicker();
   pk.hidden = false;
+  setPadCollapsed(true);   // ย่อแป้นตัวเลข ให้เห็นปฏิทินเต็มเดือน
   if ($('txMiddle')) $('txMiddle').scrollTop = 0;
   $('txDateBtn').classList.add('open');
 }
