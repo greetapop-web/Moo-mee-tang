@@ -236,6 +236,18 @@
 
       <!-- ส่วนกลาง: เลือกหมวด (หรือบัญชีต้นทาง/ปลายทางตอนโอน) -->
       <div class="tx-middle" id="txMiddle">
+        <div id="slipBanner" class="slip-banner" hidden>
+          <img id="slipThumb" class="slip-thumb" alt="">
+          <div class="slip-text">
+            <div id="slipTitle"></div>
+            <small id="slipSub"></small>
+            <div class="slip-bar" id="slipBar"><i></i></div>
+          </div>
+          <div class="slip-side">
+            <img id="slipPig" class="slip-pig" src="img/pig-think.png" alt="">
+            <button type="button" id="slipSkipBtn" class="slip-skip" hidden>ข้าม ›</button>
+          </div>
+        </div>
         <div id="txDatePicker" class="date-picker" hidden>
           <div class="dp-head">
             <button type="button" id="dpPrev" class="nav-arrow" aria-label="เดือนก่อนหน้า">‹</button>
@@ -292,8 +304,9 @@
         <input type="hidden" id="txDate">
         <div id="calcPad" class="calc-pad">
           <button type="button" id="txDateBtn" class="k-date">📅</button>
-          <label class="k-receipt" for="receiptInput" aria-label="ถ่ายรูปใบเสร็จ">📷</label>
+          <button type="button" class="k-receipt" id="slipBtn" aria-label="อ่านสลิป / ใบเสร็จ">📷</button>
           <input type="file" id="receiptInput" accept="image/*" capture="environment" hidden>
+          <input type="file" id="slipPickInput" accept="image/*" multiple hidden>
           <button type="button" data-k="=" class="k-eq" aria-label="คำนวณ">=</button>
           <button type="button" id="saveTxBtn" class="k-save tx-save" aria-label="บันทึก">✓</button>
           <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button>
@@ -378,6 +391,18 @@
       <button id="moveGroupBtn" class="secondary-btn" style="margin-top:10px;">ย้ายกลุ่ม</button>
 
       <button id="deleteAssetBtn" class="danger-btn">ลบสินทรัพย์นี้</button>
+    </div>
+  </div>
+
+  <!-- เลือกวิธีอ่านสลิป -->
+  <div id="slipSheet" class="modal-overlay slip-sheet-ov">
+    <div class="slip-sheet">
+      <div class="ss-group">
+        <div class="ss-head">ให้หมูช่วยอ่านสลิป / ใบเสร็จ</div>
+        <button type="button" class="ss-item" id="slipFromLibrary">🖼️<span>เลือกสลิปจากคลังภาพ<small>เลือกได้หลายรูปพร้อมกัน</small></span></button>
+        <button type="button" class="ss-item" id="slipFromCamera">📷<span>ถ่ายรูปใบเสร็จ<small>ใบเสร็จร้านค้า / บิลกระดาษ</small></span></button>
+      </div>
+      <button type="button" class="ss-cancel" id="slipSheetCancel">ยกเลิก</button>
     </div>
   </div>
 

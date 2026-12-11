@@ -878,3 +878,35 @@ button,input,label,.tx-row,.asset-main,.cat-tile{touch-action:manipulation;}
 .tx-middle .date-picker .cal-cell{min-height:40px;padding:2px 1px;}
 .tx-middle .date-picker .dp-head{margin-bottom:2px;}
 .tx-middle .date-picker .dp-quick{margin-top:6px;}
+
+/* ===== v37: อ่านสลิป / ใบเสร็จ ===== */
+.k-receipt{border:none;font:inherit;cursor:pointer;color:inherit;}
+.slip-banner{display:flex;gap:10px;align-items:center;margin:0 0 10px;padding:10px;border-radius:16px;
+  background:linear-gradient(135deg,color-mix(in srgb,var(--gold) 16%,var(--bg-card)),var(--bg-card-alt));
+  border:1px solid color-mix(in srgb,var(--gold) 45%,var(--border));}
+.slip-banner.done{background:linear-gradient(135deg,color-mix(in srgb,var(--green) 16%,var(--bg-card)),var(--bg-card-alt));
+  border-color:color-mix(in srgb,var(--green) 45%,var(--border));}
+.slip-banner.error{background:var(--bg-card-alt);border-color:color-mix(in srgb,var(--red) 45%,var(--border));}
+.slip-thumb{width:46px;height:62px;object-fit:cover;border-radius:8px;background:#fff;flex:none;}
+.slip-text{flex:1;min-width:0;font-size:14px;font-weight:600;line-height:1.35;}
+.slip-text small{display:block;font-weight:400;font-size:12px;color:var(--text-secondary);}
+.slip-bar{height:5px;border-radius:3px;background:var(--border);margin-top:6px;overflow:hidden;}
+.slip-bar i{display:block;height:100%;width:40%;background:var(--gold);border-radius:3px;animation:slipbar 1.2s ease-in-out infinite;}
+@keyframes slipbar{0%{margin-left:-40%}100%{margin-left:100%}}
+.slip-side{display:flex;flex-direction:column;align-items:center;gap:4px;flex:none;}
+.slip-pig{width:46px;height:46px;object-fit:contain;}
+.slip-skip{border:none;background:var(--bg-card);color:var(--text-secondary);border-radius:10px;font:inherit;font-size:12px;padding:3px 8px;cursor:pointer;}
+.from-slip{position:relative;box-shadow:0 0 0 2px var(--gold) inset !important;}
+.from-slip::after{content:"✨";position:absolute;top:-7px;right:-5px;font-size:13px;line-height:1;pointer-events:none;}
+.need-pick{animation:needpick 1.1s ease-in-out infinite;box-shadow:0 0 0 2px var(--red) inset !important;}
+@keyframes needpick{50%{box-shadow:0 0 0 2px transparent inset}}
+.slip-sheet-ov{align-items:flex-end;}
+.slip-sheet{width:100%;max-width:480px;margin:0 auto;padding:0 10px calc(14px + env(safe-area-inset-bottom));}
+.ss-group{background:var(--bg-card-alt);border-radius:16px;overflow:hidden;margin-bottom:8px;}
+.ss-head{padding:12px 16px;text-align:center;font-size:13px;color:var(--text-secondary);border-bottom:1px solid var(--border);}
+.ss-item{display:flex;gap:12px;align-items:center;width:100%;border:none;background:none;color:var(--text-primary);
+  font:inherit;font-size:16px;text-align:left;padding:14px 16px;border-bottom:1px solid var(--border);cursor:pointer;}
+.ss-item:last-child{border-bottom:none;}
+.ss-item small{display:block;font-size:12px;color:var(--text-secondary);}
+.ss-cancel{width:100%;border:none;background:var(--bg-card-alt);color:var(--accent);font:inherit;font-weight:700;font-size:16px;
+  padding:14px;border-radius:16px;cursor:pointer;}

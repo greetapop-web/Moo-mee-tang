@@ -8,7 +8,7 @@
  *  4. หลังส่งคิวสำเร็จ จะดึงข้อมูลจริงจากชีตมาทับ เพื่อให้ตัวเลขตรงกับชีตเสมอ (ชีตคือความจริง)
  */
 
-var APP_VERSION = '2026-12-04-pwa-36';
+var APP_VERSION = '2026-12-11-pwa-37';
 
 // ค่าทั่วไปจาก config.js (ไม่มีความลับ) + ลิงก์/โทเค็นที่โหลดจากเครื่องตอนเริ่มระบบ
 var CONFIG = window.MOO_MEE_TANG_CONFIG || {};
@@ -588,6 +588,7 @@ function applyBootstrap(data) {
       state.categories = data.categories || { income: [], expense: [] };
       state.assetsOverview = data.assetsOverview || { total: 0, groups: [] };
       if (data.scheduled) state.scheduled = data.scheduled;
+      if (data.slipRules) state.slipRules = data.slipRules;
       if (data.dataVersion) { state.dataVersion = String(data.dataVersion); lsSet('mmt-data-ver', state.dataVersion); }
       lsSet('mmt-last-full', String(Date.now()));
       if (data.scheduledRecorded) {
@@ -596,6 +597,7 @@ function applyBootstrap(data) {
 
       var writes = [
         kvSet('scheduled', state.scheduled || []),
+        kvSet('slipRules', state.slipRules || []),
         kvSet('categories', state.categories),
         kvSet('assetsOverview', state.assetsOverview),
         kvSet('availableMonths', data.availableMonths || [])
@@ -622,6 +624,7 @@ function applyBootstrap(data) {
         items.forEach(function (it) {
           if (it.action === 'addTransaction' && it.args && it.args[0]) { addTransactionLocal(it.args[0]); replayed++; }
           if (/Scheduled$/.test(it.action)) { applyScheduledLocal(it.action, it.args || []); replayed++; }
+          if (it.action === 'learnSlipRules') { applySlipRulesLocal((it.args || [])[0] || []); replayed++; }
         });
         if (replayed) return persistLocalState();
       });
@@ -767,7 +770,8 @@ function persistLocalState() {
   var writes = [
     kvSet('categories', state.categories),
     kvSet('assetsOverview', state.assetsOverview),
-    kvSet('scheduled', state.scheduled || [])
+    kvSet('scheduled', state.scheduled || []),
+    kvSet('slipRules', state.slipRules || [])
   ];
   Object.keys(state.months).forEach(function (k) {
     writes.push(monthSet(k, state.months[k]));
@@ -2415,6 +2419,9 @@ function openTxModal(edit, opts) {
   } : null;
 
   $('receiptStatus').textContent = '';
+  if (!opts.keepSlip) slipSession = null;
+  clearSlipMarks();
+  renderSlipBanner();
   $('txModalTitle').textContent = txEdit ? 'แก้ไขรายการ' : 'เพิ่มรายการ';
   $('saveTxBtn').textContent = 'บันทึก';
   $('deleteTxBtn').hidden = !txEdit;
@@ -2537,35 +2544,285 @@ function saveTransaction() {
     closeModal('txModal');
     var what = tx.type === 'transfer' ? 'โอนเงินแล้ว' : 'บันทึกรายการแล้ว';
     showToast(isOnline() ? what : 'บันทึกลงเครื่องแล้ว จะซิงก์ให้เมื่อมีเน็ต');
+    if (slipSession) afterSlipSaved(tx);
   }).then(release, release);
 }
 
-function handleReceiptUpload(e) {
-  var file = e.target.files[0];
-  if (!file) return;
-  var statusEl = $('receiptStatus');
+// ===================== อ่านสลิป / ใบเสร็จ ด้วย Gemini =====================
+// รูปถูกย่อในเครื่องก่อนส่ง → Apps Script → Gemini อ่าน → กรอกฟอร์มให้ ผู้ใช้ตรวจแล้วกดบันทึกเอง
+// ระบบจำว่า ร้าน/ผู้รับ ไหนใช้บัญชี/หมวดอะไร (ชีต "กฎอ่านสลิป") ครั้งต่อไปกรอกแม่นขึ้น
+var slipSession = null;   // { items:[{file,url,status,data,saved}], idx }
 
-  if (!isOnline()) {
-    statusEl.textContent = 'อ่านใบเสร็จอัตโนมัติต้องใช้เน็ต — ตอนนี้ออฟไลน์อยู่ กรอกจำนวนเงินเองได้เลย';
-    return;
+function fileToJpegBase64(file, maxSide) {
+  return new Promise(function (resolve, reject) {
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function () {
+      var w = img.naturalWidth, h = img.naturalHeight;
+      var sc = Math.min(1, maxSide / Math.max(w, h));
+      var c = document.createElement('canvas');
+      c.width = Math.round(w * sc); c.height = Math.round(h * sc);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      resolve({ b64: c.toDataURL('image/jpeg', 0.85).split(',')[1], url: url });
+    };
+    img.onerror = function () { reject(new Error('เปิดรูปไม่ได้')); };
+    img.src = url;
+  });
+}
+
+function openSlipSheet() {
+  if (txEdit) { showToast('อ่านสลิปใช้ได้ตอนเพิ่มรายการใหม่'); return; }
+  openModal('slipSheet');
+}
+
+function handleSlipFiles(fileList) {
+  var files = [].slice.call(fileList || []).filter(function (f) { return /^image\//.test(f.type) || /\.(heic|jpe?g|png)$/i.test(f.name); });
+  if (!files.length) return;
+  if (!isOnline()) { showToast('อ่านสลิปต้องใช้เน็ต — ตอนนี้ออฟไลน์ กรอกเองได้เลย'); return; }
+  if (files.length > 20) { files = files.slice(0, 20); showToast('อ่านได้ครั้งละ 20 รูป'); }
+  slipSession = { idx: 0, items: files.map(function (f) { return { file: f, status: 'reading', data: null, url: '' }; }) };
+  var cats = state.categories || {};
+  var hints = { categories: {
+    expense: (cats.expense || []).map(function (c) { return c.name; }),
+    income: (cats.income || []).map(function (c) { return c.name; })
+  } };
+  var session = slipSession;
+  // อ่านพร้อมกันทีละ 3 รูป
+  var queue = session.items.slice(), running = 0;
+  function pump() {
+    while (running < 3 && queue.length) {
+      (function (item) {
+        running++;
+        fileToJpegBase64(item.file, 1400).then(function (r) {
+          item.url = r.url;
+          if (session === slipSession) renderSlipBanner();
+          return apiPost({ action: 'readSlip', args: [r.b64, 'image/jpeg', hints] });
+        }).then(function (res) {
+          item.status = (res && res.success && res.slip && res.slip.isSlip !== false) ? 'done' : 'error';
+          item.data = res && res.slip;
+          item.error = res && !res.success ? (res.message || 'อ่านไม่สำเร็จ') : (res && res.slip && res.slip.isSlip === false ? 'รูปนี้ไม่เหมือนสลิป/ใบเสร็จ' : '');
+        }).catch(function (err) {
+          item.status = 'error'; item.error = err.message || String(err);
+        }).then(function () {
+          running--;
+          if (session === slipSession && session.items[session.idx] === item) applySlipToForm(item);
+          else if (session === slipSession) renderSlipBanner();
+          pump();
+        });
+      })(queue.shift());
+    }
   }
+  pump();
+  showSlipItem(0);
+}
 
-  statusEl.textContent = 'กำลังอ่านใบเสร็จ...';
-  var reader = new FileReader();
-  reader.onload = function () {
-    var base64 = String(reader.result).split(',')[1];
-    apiPost({ action: 'ocrReceipt', args: [base64, file.type] })
-      .then(function (result) {
-        if (result && result.success) {
-          if (result.guessAmount) $('txAmount').value = result.guessAmount;
-          statusEl.textContent = 'อ่านได้ (โปรดตรวจสอบก่อนบันทึก):\n' + String(result.text || '').slice(0, 200);
-        } else {
-          statusEl.textContent = (result && result.message) || 'อ่านใบเสร็จไม่สำเร็จ';
-        }
-      })
-      .catch(function (err) { statusEl.textContent = 'เกิดข้อผิดพลาด: ' + err.message; });
+function showSlipItem(i) {
+  var s = slipSession;
+  if (!s) return;
+  s.idx = i;
+  openTxModal(null, { keepSlip: true });
+  var item = s.items[i];
+  if (item.status !== 'reading') applySlipToForm(item);
+  else renderSlipBanner();
+}
+
+function slipRemaining() {
+  if (!slipSession) return 0;
+  return slipSession.items.filter(function (it) { return !it.saved && !it.skipped; }).length;
+}
+
+function nextSlipIndex() {
+  var s = slipSession;
+  for (var j = 1; j <= s.items.length; j++) {
+    var k = (s.idx + j) % s.items.length;
+    if (!s.items[k].saved && !s.items[k].skipped) return k;
+  }
+  return -1;
+}
+
+function renderSlipBanner() {
+  var b = $('slipBanner');
+  var s = slipSession;
+  if (!s) { b.hidden = true; return; }
+  var item = s.items[s.idx];
+  b.hidden = false;
+  b.className = 'slip-banner ' + item.status;
+  $('slipThumb').src = item.url || '';
+  $('slipThumb').style.visibility = item.url ? 'visible' : 'hidden';
+  var n = s.items.length;
+  var head = n > 1 ? 'สลิป ' + (s.idx + 1) + ' จาก ' + n + ' · ' : '';
+  if (item.status === 'reading') {
+    $('slipTitle').textContent = head + '🐷 กำลังอ่านสลิป...';
+    $('slipSub').textContent = 'ระหว่างนี้เลือกหมวด / พิมพ์หมายเหตุไปก่อนได้';
+    $('slipPig').src = 'img/pig-think.png';
+  } else if (item.status === 'error') {
+    $('slipTitle').textContent = head + '😅 อ่านสลิปนี้ไม่ได้';
+    $('slipSub').textContent = (item.error || '') + ' — กรอกเองได้เลย';
+    $('slipPig').src = 'img/pig-sit.png';
+  } else {
+    $('slipTitle').textContent = head + '✅ อ่านสลิปแล้ว';
+    $('slipSub').textContent = item.needAccount ? 'เลือกบัญชี/กระเป๋าที่จ่ายด้วย แล้วกดบันทึก' : 'ตรวจช่องที่มี ✨ แล้วกดบันทึก — แก้ได้ทุกช่อง';
+    $('slipPig').src = 'img/pig-cheer.png';
+  }
+  $('slipBar').hidden = item.status !== 'reading';
+  $('slipSkipBtn').hidden = n < 2;
+}
+
+// ---------- จับคู่กับบัญชี / หมวด ----------
+function slipNorm(t) {
+  return String(t || '').toLowerCase()
+    .replace(/payment\s*to|บริษัท|จำกัด|\(มหาชน\)|มหาชน|นางสาว|นาย|นาง|ร้าน|co\.?,?\s*ltd\.?|public company limited/g, '')
+    .replace(/[\s\.\,\-\(\)\/_:'"]+/g, '').slice(0, 30);
+}
+function slipRule(kind, key) {
+  if (!key) return null;
+  var list = state.slipRules || [];
+  for (var i = 0; i < list.length; i++) if (list[i].kind === kind && list[i].key === key) return list[i];
+  return null;
+}
+function assetExists(name) { return !!name && allAssetsFlat().some(function (a) { return a.name === name; }); }
+function categoryExists(type, name) {
+  return !!name && ((state.categories || {})[type] || []).some(function (c) { return c.name === name; });
+}
+/** หมายเหตุในสลิปตรงกับชื่อสินทรัพย์ไหม เช่น "โปะบ้าน" → "เงินโปะบ้าน", "ข้าว" → "เงินซื้อข้าว" */
+function assetFromMemo(memo) {
+  var m = slipNorm(memo).replace(/^เงิน/, '');
+  if (m.length < 2) return '';
+  var hit = '';
+  allAssetsFlat().forEach(function (a) {
+    var n = slipNorm(a.name).replace(/^เงิน(ซื้อ)?/, '');
+    if (!hit && n.length >= 2 && (m === n || m.indexOf(n) >= 0 || n.indexOf(m) >= 0)) hit = a.name;
+  });
+  return hit;
+}
+
+function suggestFromSlip(sl) {
+  var out = { filled: {} };
+  var payeeKey = slipNorm(sl.merchant || sl.toName);
+  var pr = slipRule('payee', payeeKey);
+  var fromR = slipRule('acct', sl.fromAccountLast4);
+  var toR = slipRule('acct', sl.toAccountLast4);
+  var multiFrom = fromR && fromR.account === '*';
+
+  // ประเภท
+  var type = (pr && pr.type) || '';
+  if (!type && toR && toR.account && toR.account !== '*') type = 'transfer';
+  if (!type) type = ['expense', 'income', 'transfer'].indexOf(sl.suggestedType) >= 0 ? sl.suggestedType : 'expense';
+  out.type = type;
+
+  // บัญชีที่จ่าย
+  var acc = '';
+  var memoAcc = assetFromMemo(sl.memo);
+  if (memoAcc && (multiFrom || !fromR)) acc = memoAcc;
+  if (!acc && pr && assetExists(pr.account)) acc = pr.account;
+  if (!acc && fromR && !multiFrom && assetExists(fromR.account)) acc = fromR.account;
+  var cat = '';
+  if (type !== 'transfer') {
+    cat = (pr && categoryExists(type, pr.category)) ? pr.category : (categoryExists(type, sl.suggestedCategory) ? sl.suggestedCategory : '');
+  }
+  if (!acc && multiFrom && cat) {
+    var cr = slipRule('cat', sl.fromAccountLast4 + '|' + cat);
+    if (cr && assetExists(cr.account)) acc = cr.account;
+  }
+  out.account = acc;
+  out.needAccount = !acc;
+  out.category = cat;
+
+  // ปลายทาง (โอน)
+  if (type === 'transfer') {
+    var to = '';
+    if (pr && assetExists(pr.toAccount)) to = pr.toAccount;
+    if (!to && toR && toR.account !== '*' && assetExists(toR.account)) to = toR.account;
+    out.toAccount = to;
+  }
+  out.amount = sl.amount > 0 ? sl.amount : null;
+  out.date = sl.date && sl.date <= todayStr() ? sl.date : '';
+  var who = sl.merchant || sl.toName || '';
+  out.note = [sl.memo, who && who !== sl.memo ? who : ''].filter(Boolean).join(' · ');
+  return out;
+}
+
+function markFromSlip(el, on) { if (el) el.classList.toggle('from-slip', !!on); }
+
+function applySlipToForm(item) {
+  renderSlipBanner();
+  if (item.status !== 'done' || !item.data) return;
+  var sug = suggestFromSlip(item.data);
+  item.needAccount = sug.needAccount;
+  item.suggest = sug;
+  setTxType(sug.type);
+  populateAccountSelect();
+  if (sug.account) selectIfExists($('txAccount'), sug.account);
+  if (sug.type === 'transfer' && sug.toAccount) selectIfExists($('txToAccount'), sug.toAccount);
+  if (sug.category) selectIfExists($('txCategory'), sug.category);
+  if (sug.amount) $('txAmount').value = String(sug.amount);
+  if (sug.note) $('txNote').value = sug.note;
+  if (sug.date) setTxDate(sug.date);
+  updateCalcPreview();
+  renderTxPickers();
+  markFromSlip(document.querySelector('#txPanel .amount-box'), !!sug.amount);
+  markFromSlip(document.querySelector('#txPanel .note-box'), !!sug.note);
+  markFromSlip($('txDateBtn'), !!sug.date);
+  markFromSlip($('txAccountBtn'), !!sug.account);
+  markFromSlip($('fromAcctCard'), !!sug.account);
+  markFromSlip($('toAcctCard'), !!sug.toAccount);
+  $('txAccountBtn').classList.toggle('need-pick', !!sug.needAccount);
+  $('fromAcctCard').classList.toggle('need-pick', !!sug.needAccount);
+  var selTile = document.querySelector('#txCatGrid .tx-cat.active, #txCatGrid .tx-cat.selected');
+  if (selTile && sug.category) selTile.classList.add('from-slip');
+  renderSlipBanner();
+}
+
+function clearSlipMarks() {
+  document.querySelectorAll('#txModal .from-slip, #txModal .need-pick').forEach(function (el) {
+    el.classList.remove('from-slip'); el.classList.remove('need-pick');
+  });
+}
+
+/** หลังกดบันทึกรายการจากสลิป: จำกฎ แล้วไปสลิปถัดไป */
+function afterSlipSaved(tx) {
+  var s = slipSession;
+  if (!s) return;
+  var item = s.items[s.idx];
+  item.saved = true;
+  if (item.data) learnFromSlip(item.data, tx);
+  var next = nextSlipIndex();
+  if (next >= 0) {
+    setTimeout(function () { if (slipSession === s) showSlipItem(next); }, 350);
+  } else {
+    if (s.items.length > 1) setTimeout(function () { showToast('🐷 บันทึกครบทุกสลิปแล้ว'); }, 600);
+    slipSession = null;
+  }
+}
+
+function learnFromSlip(sl, tx) {
+  var rules = [];
+  var payeeKey = slipNorm(sl.merchant || sl.toName);
+  if (payeeKey) rules.push({ kind: 'payee', key: payeeKey, type: tx.type, account: tx.account,
+    toAccount: tx.toAccount || '', category: tx.type === 'transfer' ? '' : tx.category });
+  var acctRule = function (last4, account) {
+    if (!last4 || !account) return;
+    var cur = slipRule('acct', last4);
+    var val = (cur && cur.account && cur.account !== account) ? '*' : account;   // เคยใช้หลายบัญชี = บัญชีนี้มีหลายกระเป๋า
+    if (!cur || cur.account !== val) rules.push({ kind: 'acct', key: last4, account: val });
+    if (val === '*' && tx.type !== 'transfer' && tx.category) {
+      rules.push({ kind: 'cat', key: last4 + '|' + tx.category, account: account });
+    }
   };
-  reader.readAsDataURL(file);
+  acctRule(sl.fromAccountLast4, tx.account);
+  // เลขปลายทางของ "จ่ายบิล" มักเป็นเลขอ้างอิงที่เปลี่ยนทุกครั้ง — จำเฉพาะโอน/เติมเงินเข้าบัญชีตัวเอง
+  if (tx.type === 'transfer' && (sl.docType === 'transfer' || sl.docType === 'topup')) acctRule(sl.toAccountLast4, tx.toAccount);
+  if (!rules.length) return;
+  performWrite('learnSlipRules', [rules], function () { applySlipRulesLocal(rules); }, 'จำกฎอ่านสลิป');
+}
+
+function applySlipRulesLocal(rules) {
+  var list = state.slipRules = state.slipRules || [];
+  rules.forEach(function (r) {
+    var cur = null;
+    for (var i = 0; i < list.length; i++) if (list[i].kind === r.kind && list[i].key === r.key) cur = list[i];
+    if (cur) Object.assign(cur, r); else list.push(Object.assign({ count: 1 }, r));
+  });
 }
 
 // ===================== สินทรัพย์และกลุ่ม =====================
@@ -2956,7 +3213,18 @@ function bindEvents() {
     mid.addEventListener('wheel', function () { setPadCollapsed(true); }, { passive: true });
   })();
   on('saveTxBtn', 'click', saveTransaction);
-  on('receiptInput', 'change', handleReceiptUpload);
+  on('slipBtn', 'click', openSlipSheet);
+  on('slipSheetCancel', 'click', function () { closeModal('slipSheet'); });
+  on('slipFromLibrary', 'click', function () { closeModal('slipSheet'); $('slipPickInput').click(); });
+  on('slipFromCamera', 'click', function () { closeModal('slipSheet'); $('receiptInput').click(); });
+  on('slipPickInput', 'change', function (e) { handleSlipFiles(e.target.files); e.target.value = ''; });
+  on('receiptInput', 'change', function (e) { handleSlipFiles(e.target.files); e.target.value = ''; });
+  on('slipSkipBtn', 'click', function () {
+    var s = slipSession; if (!s) return;
+    s.items[s.idx].skipped = true;
+    var next = nextSlipIndex();
+    if (next >= 0) showSlipItem(next); else { slipSession = null; closeModal('txModal'); showToast('ข้ามสลิปที่เหลือแล้ว'); }
+  });
 
   on('txTypeSegment', 'click', function (e) {
     var btn = e.target.closest('.seg-btn');
@@ -3136,9 +3404,11 @@ function loadFromLocal() {
     kvGet('lastSync'),
     idbRun('months', 'readonly', function (s) { return s.getAll(); }),
     refreshOutboxCount(),
-    kvGet('scheduled')
+    kvGet('scheduled'),
+    kvGet('slipRules')
   ]).then(function (res) {
     if (res[5]) state.scheduled = res[5];
+    if (res[6]) state.slipRules = res[6];
     if (res[0]) state.categories = res[0];
     if (res[1]) state.assetsOverview = res[1];
     if (res[2]) state.lastSync = res[2];
