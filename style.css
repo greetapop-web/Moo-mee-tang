@@ -910,3 +910,4 @@ button,input,label,.tx-row,.asset-main,.cat-tile{touch-action:manipulation;}
 .ss-item small{display:block;font-size:12px;color:var(--text-secondary);}
 .ss-cancel{width:100%;border:none;background:var(--bg-card-alt);color:var(--accent);font:inherit;font-weight:700;font-size:16px;
   padding:14px;border-radius:16px;cursor:pointer;}
+.ss-note{display:block;font-size:11px;margin-top:4px;opacity:.85;line-height:1.4;}
