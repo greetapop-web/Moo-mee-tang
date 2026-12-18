@@ -8,7 +8,7 @@
  *  4. หลังส่งคิวสำเร็จ จะดึงข้อมูลจริงจากชีตมาทับ เพื่อให้ตัวเลขตรงกับชีตเสมอ (ชีตคือความจริง)
  */
 
-var APP_VERSION = '2026-12-11-pwa-38';
+var APP_VERSION = '2026-12-18-pwa-39';
 
 // ค่าทั่วไปจาก config.js (ไม่มีความลับ) + ลิงก์/โทเค็นที่โหลดจากเครื่องตอนเริ่มระบบ
 var CONFIG = window.MOO_MEE_TANG_CONFIG || {};
@@ -356,6 +356,7 @@ var state = {
   assetsOverview: { total: 0, groups: [] },
   months: {},              // { 'ปี-เดือน': ข้อมูลเดือนนั้น }
   outboxCount: 0,
+  failedWrites: [],        // (v39) คำสั่งที่เซิร์ฟเวอร์ไม่รับ เก็บไว้ให้ส่งใหม่หรือทิ้งเอง ไม่หายเงียบ
   analysisType: 'expense',
   editingAssetName: null,
   syncing: false,
@@ -594,6 +595,10 @@ function applyBootstrap(data) {
       if (data.scheduledRecorded) {
         setTimeout(function () { showToast('⏰ บันทึกรายการล่วงหน้าให้แล้ว ' + data.scheduledRecorded + ' รายการ'); }, 400);
       }
+      // (v39) รายการล่วงหน้าที่บันทึกไม่ได้ (เช่น บัญชีถูกเปลี่ยนชื่อ/ลบ) — แจ้งให้รู้ ไม่เงียบ
+      if (data.scheduledErrors && data.scheduledErrors.length) {
+        setTimeout(function () { showToast('⚠️ รายการล่วงหน้าบันทึกไม่ได้: ' + data.scheduledErrors[0]); }, data.scheduledRecorded ? 3600 : 400);
+      }
 
       var writes = [
         kvSet('scheduled', state.scheduled || []),
@@ -663,6 +668,7 @@ function flushOutbox(syncMonthsBack) {
     return apiPost(body).then(function (data) {
       var results = (data && data.results) || [];
       var failures = [];
+      var failedItems = [];
       var chain = Promise.resolve();
 
       results.forEach(function (r) {
@@ -670,12 +676,21 @@ function flushOutbox(syncMonthsBack) {
         if (!r.ok) {
           var src = items.filter(function (i) { return i.id === r.id; })[0];
           failures.push((src && src.label ? src.label : 'รายการหนึ่ง') + ': ' + r.error);
+          // (v39) เก็บคำสั่งที่ไม่ผ่านไว้ ไม่ทิ้งเงียบ ๆ — แตะแถบสถานะเพื่อส่งใหม่หรือทิ้ง
+          if (src) failedItems.push({ action: src.action, args: src.args, label: src.label || '', error: String(r.error || ''), at: Date.now() });
         }
       });
 
+      if (failedItems.length) {
+        chain = chain.then(function () {
+          state.failedWrites = (state.failedWrites || []).concat(failedItems).slice(-50);
+          return kvSet('failedWrites', state.failedWrites);
+        });
+      }
+
       return chain.then(function () {
         if (failures.length) {
-          showToast('ซิงก์ไม่สำเร็จ ' + failures.length + ' รายการ — ' + failures[0]);
+          showToast('ส่งไม่ผ่าน ' + failures.length + ' รายการ — แตะแถบสถานะด้านบนเพื่อดู');
         }
         return { flushed: results.length, failures: failures, bootstrap: data && data.bootstrap };
       });
@@ -732,6 +747,34 @@ function fullSync(options) {
       }
     });
   return state.syncPromise;
+}
+
+/**
+ * (v39) ดูคำสั่งที่เซิร์ฟเวอร์ไม่รับทีละรายการ
+ * OK = ส่งใหม่ (กลับเข้าคิว) · ยกเลิก = ถามต่อว่าจะทิ้งไหม (ไม่ทิ้ง = เก็บไว้ก่อน)
+ */
+function reviewFailedWrites() {
+  var list = (state.failedWrites || []).slice();
+  var keep = [];
+  var resend = [];
+  list.forEach(function (f) {
+    var msg = 'ส่งไม่ผ่าน: ' + (f.label || f.action) + '\nเหตุผล: ' + f.error +
+      '\n\nกด OK เพื่อส่งใหม่ (แก้ชื่อบัญชี/หมวดในชีตหรือในแอปให้ถูกก่อน)\nกด ยกเลิก ถ้าไม่ต้องการส่งใหม่';
+    if (window.confirm(msg)) { resend.push(f); return; }
+    if (window.confirm('ทิ้งรายการนี้เลยไหม?\n' + (f.label || f.action) + '\n\nกด ยกเลิก = เก็บไว้ดูทีหลัง')) return;
+    keep.push(f);
+  });
+  state.failedWrites = keep;
+  var chain = kvSet('failedWrites', keep);
+  resend.forEach(function (f) {
+    chain = chain.then(function () { return outboxAdd({ action: f.action, args: f.args, label: f.label, createdAt: Date.now() }); });
+  });
+  return chain
+    .then(function () { return refreshOutboxCount(); })
+    .then(function () {
+      renderSyncStatus();
+      if (resend.length && isOnline()) fullSync({ notify: true });
+    });
 }
 
 function refreshOutboxCount() {
@@ -1010,6 +1053,9 @@ function renderSyncStatus() {
   } else if (state.outboxCount) {
     dotClass += ' offline';
     text = 'รอซิงก์ ' + state.outboxCount + ' รายการ';
+  } else if (state.failedWrites && state.failedWrites.length) {
+    dotClass += ' error';
+    text = '⚠️ ส่งไม่ผ่าน ' + state.failedWrites.length + ' รายการ — แตะเพื่อดู';
   } else if (state.lastError) {
     dotClass += ' error';
     text = 'ซิงก์ไม่สำเร็จ — แตะปุ่ม ⟳ เพื่อลองใหม่';
@@ -1030,6 +1076,7 @@ function renderSyncStatus() {
     var lines = [];
     lines.push('สถานะเครือข่าย: ' + (isOnline() ? 'ออนไลน์' : 'ออฟไลน์'));
     lines.push('รายการรอซิงก์: ' + state.outboxCount + ' รายการ');
+    if (state.failedWrites && state.failedWrites.length) lines.push('ส่งไม่ผ่าน (รอตัดสินใจ): ' + state.failedWrites.length + ' รายการ');
     lines.push('ซิงก์ล่าสุด: ' + (state.lastSync ? new Date(state.lastSync).toLocaleString('th-TH') : 'ยังไม่เคย'));
     if (state.lastError) lines.push('ข้อผิดพลาดล่าสุด: ' + state.lastError);
     detail.innerHTML = lines.map(escapeHtml).join('<br>');
@@ -3172,6 +3219,7 @@ function bindEvents() {
   on('prevMonthBtn', 'click', function () { shiftMonth(-1); });
   on('nextMonthBtn', 'click', function () { shiftMonth(1); });
   on('syncBtn', 'click', function () { fullSync({ notify: true }); });
+  on('syncStatus', 'click', function () { if (state.failedWrites && state.failedWrites.length) reviewFailedWrites(); });
   on('forceSyncBtn', 'click', function () { fullSync({ notify: true }); });
   on('resetConnectionBtn', 'click', resetConnection);
   on('txRepeatSeg', 'click', function (e) {
@@ -3414,8 +3462,10 @@ function loadFromLocal() {
     idbRun('months', 'readonly', function (s) { return s.getAll(); }),
     refreshOutboxCount(),
     kvGet('scheduled'),
-    kvGet('slipRules')
+    kvGet('slipRules'),
+    kvGet('failedWrites')
   ]).then(function (res) {
+    if (res[7]) state.failedWrites = res[7];
     if (res[5]) state.scheduled = res[5];
     if (res[6]) state.slipRules = res[6];
     if (res[0]) state.categories = res[0];
