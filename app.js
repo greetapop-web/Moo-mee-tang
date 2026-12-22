@@ -8,7 +8,7 @@
  *  4. หลังส่งคิวสำเร็จ จะดึงข้อมูลจริงจากชีตมาทับ เพื่อให้ตัวเลขตรงกับชีตเสมอ (ชีตคือความจริง)
  */
 
-var APP_VERSION = '2026-12-22-pwa-40';
+var APP_VERSION = '2026-12-22-pwa-41';
 
 // ค่าทั่วไปจาก config.js (ไม่มีความลับ) + ลิงก์/โทเค็นที่โหลดจากเครื่องตอนเริ่มระบบ
 var CONFIG = window.MOO_MEE_TANG_CONFIG || {};
@@ -1254,6 +1254,8 @@ function deleteSchedModal() {
 // ===================== หน้าหลัก: เงินที่เหลือในกระเป๋าแต่ละใบ =====================
 // เงินซื้อความสุข = ผลรวมของบัญชีเหล่านี้ (ชื่อต้องตรงกับชื่อสินทรัพย์ในแอป)
 var HAPPY_ACCOUNTS = ['เงินสด', 'กรุงไทย', 'กสิกรไทย', 'True money'];
+// สีประจำบัญชี ใช้แยกให้ดูออกในพริบตา
+var HAPPY_COLORS = { 'เงินสด': '#f2c14e', 'กรุงไทย': '#3f9cf5', 'กสิกรไทย': '#35c06f', 'True money': '#ff8a3d' };
 var HOME_WALLETS = ['เงินซื้อข้าว', 'เงินซื้อของ'];
 
 function findAssetByNameLoose(name) {
@@ -1264,22 +1266,23 @@ function findAssetByNameLoose(name) {
 }
 
 function renderHomeWallets() {
-  var parts = [], total = 0;
+  var parts = [], colors = [], total = 0;
   HAPPY_ACCOUNTS.forEach(function (n) {
     var a = findAssetByNameLoose(n);
     if (!a) return;
     total += Number(a.balance) || 0;
-    parts.push(a);
+    parts.push(a); colors.push(HAPPY_COLORS[n]);
   });
   var tEl = $('happyTotal');
   tEl.textContent = formatBaht(total);
   tEl.classList.toggle('neg', total < 0);
   tEl.classList.toggle('long', tEl.textContent.length > 9);
-  $('happyParts').innerHTML = parts.map(function (a) {
+  $('happyParts').innerHTML = parts.map(function (a, i) {
     var b = Number(a.balance) || 0;
-    return '<button type="button" class="happy-chip" data-asset="' + escapeHtml(a.name) + '">' +
+    return '<button type="button" class="happy-chip" style="--c:' + (colors[i] || 'var(--accent)') + '" data-asset="' + escapeHtml(a.name) + '">' +
+      '<span class="hc-ico">' + iconHtml(assetIcon(a)) + '</span>' +
       '<span class="hc-name">' + escapeHtml(a.name) + '</span>' +
-      '<b class="' + (b < 0 ? 'neg' : '') + '">' + escapeHtml(formatBaht(b).replace('฿', '')) + '</b></button>';
+      '<b class="' + (b < 0 ? 'neg ' : '') + (Math.abs(b) >= 10000 ? 'long' : '') + '">' + escapeHtml(formatBaht(b).replace('฿', '')) + '</b></button>';
   }).join('');
   // ใช้ได้วันละเท่าไร = ยอดที่เหลือ ÷ จำนวนวันที่เหลือของเดือน (นับวันนี้ด้วย)
   var now = new Date();

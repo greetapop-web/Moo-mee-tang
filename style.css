@@ -1094,3 +1094,13 @@ button.delta-pill{min-height:38px;cursor:pointer;}
 @media (max-width:374px){.hero-amount{font-size:40px;}.hero-pig{height:84px;}.happy-chip b{font-size:14.5px;}}
 .asset-card + .asset-card{margin-top:8px;}
 #tab-analysis .chart-wrap{margin-top:16px;}
+
+/* ===== v41: บัญชีในเงินซื้อความสุข = การ์ดเล็กมีอีโมจิ + สีประจำบัญชี ===== */
+.happy-parts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;}
+.happy-chip{padding:9px 4px 10px;border-radius:18px;text-align:center;
+  background:color-mix(in srgb,var(--c) 20%,var(--bg-card));box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c) 48%,transparent);}
+.happy-chip .hc-ico,.happy-chip .hc-ico img{width:28px;height:28px;}
+.happy-chip .hc-ico{font-size:22px;margin:0 auto 3px;}
+.happy-chip .hc-name{font-size:12.5px;color:var(--text-primary);opacity:.85;}
+.happy-chip b{display:block;font-size:16px;font-weight:700;letter-spacing:-.2px;}
+.happy-chip b.long{font-size:13.5px;}
