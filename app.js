@@ -8,7 +8,7 @@
  *  4. หลังส่งคิวสำเร็จ จะดึงข้อมูลจริงจากชีตมาทับ เพื่อให้ตัวเลขตรงกับชีตเสมอ (ชีตคือความจริง)
  */
 
-var APP_VERSION = '2026-12-18-pwa-39';
+var APP_VERSION = '2026-12-22-pwa-40';
 
 // ค่าทั่วไปจาก config.js (ไม่มีความลับ) + ลิงก์/โทเค็นที่โหลดจากเครื่องตอนเริ่มระบบ
 var CONFIG = window.MOO_MEE_TANG_CONFIG || {};
@@ -62,7 +62,7 @@ var THAI_DAYS_SHORT = ['อา.','จ.','อ.','พ.','พฤ.','ศ.','ส.'];
 
 var THEMES = [
   { id: 'piggy',  name: 'หมูมีตัง',   dark: false, bar: '#2f9e5b', dots: ['#f1f9ee', '#2f9e5b', '#f07c8e'] },
-  { id: 'teal',   name: 'ทะเลยามค่ำ', dark: true,  bar: '#0f3a4d', dots: ['#121317', '#16606e', '#f2c14e'] },
+  { id: 'teal',   name: 'ทะเลยามค่ำ', dark: true,  bar: '#123f49', dots: ['#0e1416', '#17616f', '#f2c14e'] },
   { id: 'pink',   name: 'หมูชมพู',    dark: false, bar: '#e2557d', dots: ['#fff6f3', '#f2789a', '#2e9e5b'] },
   { id: 'mint',   name: 'ใบเตย',      dark: false, bar: '#2e8b57', dots: ['#f2f8f3', '#4caf65', '#e8a92c'] },
   { id: 'sky',    name: 'ท้องฟ้า',    dark: false, bar: '#2a62b8', dots: ['#f2f6fc', '#4a8de0', '#eaa82a'] },
@@ -491,6 +491,7 @@ function newUid() {
   } catch (e) { r = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2); }
   return 'u-' + Date.now().toString(36) + '-' + r;
 }
+var sentUids = {};   // คำสั่งที่เคยส่งออกไปแล้ว (แม้ยังไม่ได้คำตอบ) — ใช้ตัดสินใจตอนเลิกทำ
 function outboxAdd(entry) {
   if (!entry.uid) entry.uid = newUid();
   return idbRun('outbox', 'readwrite', function (s) { return s.add(entry); });
@@ -656,6 +657,7 @@ function fetchMonth(year, monthIndex) {
 function flushOutbox(syncMonthsBack) {
   return outboxAll().then(function (items) {
     if (!items.length) return { flushed: 0 };
+    items.forEach(function (it) { if (it.uid) sentUids[it.uid] = true; });
 
     var batch = items.map(function (it) {
       return { id: it.id, uid: it.uid, action: it.action, args: it.args };
@@ -791,13 +793,13 @@ function refreshOutboxCount() {
  * @param localMutation ฟังก์ชันที่อัปเดตข้อมูลในเครื่องทันที (ให้ UI ตอบสนองไว ไม่ต้องรอเน็ต)
  * @param label ข้อความสั้น ๆ ไว้อ้างอิงเวลาแจ้งเตือนว่าอะไรซิงก์ไม่ผ่าน
  */
-function performWrite(action, args, localMutation, label) {
+function performWrite(action, args, localMutation, label, uid) {
   if (localMutation) {
     try { localMutation(); } catch (e) { console.warn('local mutation failed', e); }
   }
 
   return persistLocalState()
-    .then(function () { return outboxAdd({ action: action, args: args, label: label, createdAt: Date.now() }); })
+    .then(function () { return outboxAdd({ action: action, args: args, label: label, createdAt: Date.now(), uid: uid }); })
     .then(function () { return refreshOutboxCount(); })
     .then(function () {
       renderSyncStatus();
@@ -937,6 +939,26 @@ function deleteTransactionLocal(monthK, rowIndex) {
   applyEffectsLocal(txEffects(removed.type, removed.account, removed.toAccount, removed.amount), -1);
 }
 
+/** เอารายการที่ยังรอซิงก์ออกจากเครื่อง (ใช้ตอนเลิกทำก่อนส่งขึ้นชีต) */
+function removePendingLocal(tx) {
+  var d = parseDateStr(tx.dateStr);
+  var month = state.months[monthKey(d.getFullYear(), d.getMonth())];
+  var day = month && (month.days || []).filter(function (x) { return x.key === tx.dateStr; })[0];
+  if (!day) return;
+  for (var i = day.items.length - 1; i >= 0; i--) {
+    if (day.items[i].pending && sameTx(day.items[i], tx)) {
+      day.items.splice(i, 1);
+      recomputeMonthTotals(month);
+      applyEffectsLocal(txEffects(tx.type, tx.account, tx.toAccount, tx.amount), -1);
+      return;
+    }
+  }
+}
+function sameTx(it, tx) {
+  return it.type === tx.type && it.category === tx.category && it.account === tx.account &&
+    Number(it.amount) === Number(tx.amount) && cleanNote(it.note) === cleanNote(tx.note);
+}
+
 function findGroupLocal(name) {
   return (state.assetsOverview.groups || []).filter(function (g) { return g.name === name; })[0];
 }
@@ -1067,9 +1089,14 @@ function renderSyncStatus() {
   }
 
   el.innerHTML = '<span class="' + dotClass + '"></span><span>' + escapeHtml(text) + '</span>';
+  // (v40) ปกติเหลือแค่จุดสีบนปุ่มซิงก์ — ข้อความโผล่เฉพาะตอนมีเรื่องที่ต้องรู้
+  var trouble = !isOnline() || (state.failedWrites && state.failedWrites.length) || state.lastError;
+  el.hidden = !trouble;
+  var dot = $('syncDot');
+  if (dot) dot.className = dotClass;
 
   var btn = $('syncBtn');
-  if (btn) btn.classList.toggle('spinning', state.syncing);
+  if (btn) { btn.classList.toggle('spinning', state.syncing); btn.title = text; }
 
   var detail = $('syncDetail');
   if (detail) {
@@ -1085,18 +1112,7 @@ function renderSyncStatus() {
 
 function updateMonthLabel() {
   var el = $('monthLabel');
-  if (el) el.textContent = THAI_MONTHS_FULL[state.monthIndex] + ' ' + (state.year + 543);
-  updateCalToggle();
-}
-
-/** ไอคอนปฏิทินข้างชื่อเดือน: แตะชื่อเดือนเพื่อเปิด/ปิดปฏิทิน (เฉพาะหน้าหลัก) */
-function updateCalToggle() {
-  var btn = $('monthLabelBtn');
-  if (!btn) return;
-  var onHome = state.tab === 'home';
-  btn.classList.toggle('clickable', onHome);
-  btn.classList.toggle('active', onHome && homeView() === 'calendar');
-  $('calToggleIcon').hidden = !onHome;
+  if (el) el.textContent = THAI_MONTHS_SHORT[state.monthIndex] + ' ' + (state.year + 543);
 }
 
 function currentMonth() {
@@ -1258,21 +1274,25 @@ function renderHomeWallets() {
   var tEl = $('happyTotal');
   tEl.textContent = formatBaht(total);
   tEl.classList.toggle('neg', total < 0);
+  tEl.classList.toggle('long', tEl.textContent.length > 9);
   $('happyParts').innerHTML = parts.map(function (a) {
     var b = Number(a.balance) || 0;
     return '<button type="button" class="happy-chip" data-asset="' + escapeHtml(a.name) + '">' +
-      '<span class="hc-ico">' + iconHtml(assetIcon(a)) + '</span>' +
-      '<span class="hc-text"><span class="hc-name">' + escapeHtml(a.name) + '</span>' +
-      '<b class="' + (b < 0 ? 'neg' : '') + '">' + escapeHtml(formatBaht(b)) + '</b></span></button>';
+      '<span class="hc-name">' + escapeHtml(a.name) + '</span>' +
+      '<b class="' + (b < 0 ? 'neg' : '') + '">' + escapeHtml(formatBaht(b).replace('฿', '')) + '</b></button>';
   }).join('');
+  // ใช้ได้วันละเท่าไร = ยอดที่เหลือ ÷ จำนวนวันที่เหลือของเดือน (นับวันนี้ด้วย)
+  var now = new Date();
+  var left = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate() + 1;
   $('walletPair').innerHTML = HOME_WALLETS.map(function (n) {
     var a = findAssetByNameLoose(n);
     if (!a) return '';
     var b = Number(a.balance) || 0;
     return '<button type="button" class="wallet-card" data-asset="' + escapeHtml(a.name) + '">' +
-      '<span class="wc-ico">' + iconHtml(assetIcon(a)) + '</span>' +
-      '<span class="wc-text"><span class="wc-name">' + escapeHtml(a.name) + '</span>' +
-      '<b class="' + (b < 0 ? 'neg' : '') + '">' + escapeHtml(formatBaht(b)) + '</b></span></button>';
+      '<span class="wc-top"><span class="wc-ico">' + iconHtml(assetIcon(a)) + '</span>' + escapeHtml(a.name) + '</span>' +
+      '<b class="' + (b < 0 ? 'neg' : '') + '">' + escapeHtml(formatBaht(b)) + '</b>' +
+      '<small>' + (b > 0 ? 'ใช้ได้วันละ <u>' + escapeHtml(formatBaht(Math.floor(b / left))) + '</u>' : 'หมดแล้ว') + '</small>' +
+      '<small class="dim">' + (left > 1 ? 'อีก ' + left + ' วันถึงสิ้นเดือน' : 'วันสุดท้ายของเดือน') + '</small></button>';
   }).join('');
   document.querySelectorAll('#happyParts [data-asset], #walletPair [data-asset]').forEach(function (el) {
     el.addEventListener('click', function () { openAssetHistory(el.dataset.asset); });
@@ -1289,6 +1309,12 @@ function renderHome() {
   balanceEl.style.color = balance < 0 ? 'var(--red)' : 'var(--green)';
   $('homeExpense').textContent = formatBaht(month ? month.totalExpense : 0);
   $('homeIncome').textContent = formatBaht(month ? month.totalIncome : 0);
+  var nowD = new Date();
+  $('homeSpentLabel').textContent = (state.year === nowD.getFullYear() && state.monthIndex === nowD.getMonth())
+    ? 'เดือนนี้ใช้ไป' : THAI_MONTHS_SHORT[state.monthIndex] + ' ใช้ไป';
+  var cmp = monthCompare(state.year, state.monthIndex, 'expense');
+  $('homeCompare').hidden = !(cmp && cmp.ready);
+  if (cmp && cmp.ready) setDeltaPill($('homeCompare'), cmp, 'expense');
 
   var container = $('dayList');
   var empty = $('homeEmpty');
@@ -1298,7 +1324,6 @@ function renderHome() {
 
   // ----- มุมมองรายการ / ปฏิทิน -----
   var view = homeView();
-  updateCalToggle();
   var calHost = $('homeCalendar');
   var filterBar = $('dayFilterBar');
   var monthPrefix = state.year + '-' + String(state.monthIndex + 1).padStart(2, '0') + '-';
@@ -1333,10 +1358,10 @@ function renderHome() {
   if (!days.length) {
     empty.hidden = false;
     if (view === 'calendar' && state.selectedDay && month) {
-      empty.textContent = 'ไม่มีรายการในวันนี้ — กดปุ่ม ✏️ เพื่อบันทึกของวันที่เลือก';
+      empty.textContent = 'ไม่มีรายการในวันนี้ — กดปุ่มดินสอ เพื่อบันทึกของวันที่เลือก';
     } else {
       empty.textContent = month
-        ? 'ยังไม่มีรายการในเดือนนี้ กดปุ่ม ✏️ เพื่อเริ่มบันทึก'
+        ? 'ยังไม่มีรายการในเดือนนี้ กดปุ่มดินสอ เพื่อเริ่มบันทึก'
         : (isOnline() ? 'กำลังโหลดข้อมูลเดือนนี้...' : 'ยังไม่มีข้อมูลเดือนนี้ในเครื่อง ต่อเน็ตแล้วกด ⟳ เพื่อดึงข้อมูล');
     }
     return;
@@ -1349,8 +1374,8 @@ function renderHome() {
 
     var header = document.createElement('div');
     header.className = 'day-header';
-    header.innerHTML = '<span>' + escapeHtml(day.label) + '</span>' +
-      '<span>ค่าใช้จ่าย: ' + escapeHtml(formatBaht(day.expense)) + '</span>';
+    header.innerHTML = '<b>' + escapeHtml(dayHeading(day)) + '</b>' +
+      '<span>' + (day.expense ? escapeHtml(formatBaht(day.expense)) : '') + '</span>';
     group.appendChild(header);
 
     var card = document.createElement('div');
@@ -1360,26 +1385,20 @@ function renderHome() {
       var row = document.createElement('div');
       row.className = 'tx-row' + (item.pending ? ' pending' : '');
       var isTransfer = item.type === 'transfer';
-      var sign = (item.type === 'expense') ? '-' : '';
+      // มีหมายเหตุ = ใช้เป็นชื่อรายการ แล้วบอกหมวดไว้บรรทัดล่าง
+      var title = isTransfer ? 'โอนเงิน' : (item.note || item.category);
+      var sub = isTransfer ? item.account + ' → ' + item.toAccount + (item.note ? ' · ' + item.note : '')
+        : (item.note ? item.category + ' · ' : '') + item.account;
       row.innerHTML =
-        '<div class="tx-icon">' + iconHtml(isTransfer ? '🔁' : categoryIcon(item.type, item.category)) + '</div>' +
+        '<div class="tx-icon" style="--c:' + (isTransfer ? 'var(--transfer)' : catColor(item.type, item.category)) + '">' +
+             iconHtml(isTransfer ? '🔁' : categoryIcon(item.type, item.category)) + '</div>' +
         '<div class="tx-info">' +
-        '  <div class="tx-cat ' + item.type + '">' + escapeHtml(isTransfer ? 'โอนเงิน' : item.category) +
-             (item.pending ? '<span class="pending-badge">รอซิงก์</span>' : '') + '</div>' +
-        '  <div class="tx-account">' + escapeHtml(isTransfer ? item.account + ' → ' + item.toAccount : item.account) +
-             (item.note ? ' · ' + escapeHtml(item.note) : '') + '</div>' +
+        '  <div class="tx-name">' + escapeHtml(title) + '</div>' +
+        '  <div class="tx-account">' + (item.pending ? '<span class="pending-badge">รอซิงก์</span>' : '') + escapeHtml(sub) + '</div>' +
         '</div>' +
-        '<div class="tx-amount ' + item.type + '">' + sign + escapeHtml(formatBaht(item.amount)) + '</div>' +
-        '<button class="tx-delete" aria-label="ลบรายการ">✕</button>';
+        '<div class="tx-amount ' + item.type + '">' + (item.type === 'expense' ? '−' : (item.type === 'income' ? '+' : '')) +
+             escapeHtml(formatBaht(item.amount)) + '</div>';
 
-      row.querySelector('.tx-delete').addEventListener('click', function (e) {
-        e.stopPropagation();
-        if (item.pending) {
-          showToast('รายการนี้ยังรอซิงก์อยู่ ลบได้หลังซิงก์ขึ้นชีตแล้ว');
-          return;
-        }
-        confirmDeleteTx(item, { dateStr: day.key });
-      });
       row.addEventListener('click', function () {
         if (item.pending) {
           showToast('รายการนี้ยังรอซิงก์อยู่ แก้ไขได้หลังซิงก์ขึ้นชีตแล้ว');
@@ -1875,6 +1894,269 @@ function attachCategoryExpand(row, month, type, name) {
   return box;
 }
 
+/** สีประจำหมวด: คงที่ตามลำดับในรายการหมวดหมู่ */
+function catColor(type, name) {
+  var list = state.categories[type] || [];
+  for (var i = 0; i < list.length; i++) if (list[i].name === name) return PALETTE[i % PALETTE.length];
+  return PALETTE[0];
+}
+
+function dayHeading(day) {
+  if (day.key === todayStr()) return 'วันนี้ · ' + day.label;
+  var y = new Date(); y.setDate(y.getDate() - 1);
+  return day.key === toDateStr(y) ? 'เมื่อวาน · ' + day.label : day.label;
+}
+
+// ===================== (v40) เทียบกับเดือนที่แล้ว =====================
+var prevTried = {};   // เดือนที่ลองดึงแล้ว ไม่ดึงซ้ำทุกครั้งที่วาดหน้า
+
+/** เดือนปัจจุบันเทียบแค่ช่วงวันที่ 1 ถึงวันนี้ ของทั้งสองเดือน — เดือนที่จบแล้วเทียบทั้งเดือน */
+function monthCompare(y, m, type) {
+  var now = new Date();
+  var diff = (y - now.getFullYear()) * 12 + (m - now.getMonth());
+  var cur = state.months[monthKey(y, m)];
+  if (diff > 0 || !cur) return null;
+  var pd = new Date(y, m - 1, 1), py = pd.getFullYear(), pm = pd.getMonth();
+  var prev = state.months[monthKey(py, pm)];
+  var res = { isCurrent: diff === 0, cut: diff === 0 ? now.getDate() : 31, py: py, pm: pm,
+    days: new Date(y, m + 1, 0).getDate(), prevDays: new Date(py, pm + 1, 0).getDate(), ready: false };
+  if (!prev) {
+    var k = monthKey(py, pm);
+    if (!prevTried[k] && isOnline()) {
+      prevTried[k] = true;
+      fetchMonth(py, pm).then(function () { renderCurrentTab(); })
+        .catch(function (err) { console.warn('fetch previous month failed', err); });
+    }
+    return res;
+  }
+  var tally = function (month, cut) {
+    var t = { sum: 0, daily: [], cats: {}, count: 0 };
+    (month.days || []).forEach(function (d) {
+      var n = Number(d.key.slice(8));
+      (d.items || []).forEach(function (it) {
+        if (it.type !== type) return;
+        var a = Number(it.amount) || 0, c = it.category || 'ไม่ระบุหมวดหมู่';
+        t.daily[n] = (t.daily[n] || 0) + a;
+        t.count++;
+        if (n > cut) return;
+        t.sum += a; t.cats[c] = (t.cats[c] || 0) + a;
+      });
+    });
+    return t;
+  };
+  res.cur = tally(cur, res.cut);
+  res.prev = tally(prev, res.cut);
+  res.delta = Math.round((res.cur.sum - res.prev.sum) * 100) / 100;
+  res.ready = res.prev.count > 0;
+  return res;
+}
+
+function setDeltaPill(el, cmp, type) {
+  var d = cmp.delta, what = cmp.isCurrent ? 'เดือนที่แล้ว' : THAI_MONTHS_SHORT[cmp.pm];
+  var good = type === 'income' ? d > 0 : d < 0;
+  el.className = 'delta-pill ' + (d === 0 ? '' : (good ? 'good' : 'bad'));
+  el.textContent = d === 0 ? 'เท่ากับ' + what
+    : (d < 0 ? '↓ น้อยกว่า' : '↑ มากกว่า') + what + ' ' + formatBaht(Math.round(Math.abs(d)));
+}
+
+function cumulative(daily, upto) {
+  var out = [0], s = 0;
+  for (var i = 1; i <= upto; i++) { s += daily[i] || 0; out.push(s); }
+  return out;
+}
+
+function renderCompareCard(cmp, type, total) {
+  var host = $('compareCard');
+  host.hidden = false;
+  var income = type === 'income';
+  var html = '<small>' + (income ? 'รับมา' : 'ใช้ไป') + (cmp && cmp.isCurrent ? 'ถึงวันที่ ' + cmp.cut : 'ทั้งเดือน') + '</small>' +
+    '<div class="cmp-total">' + escapeHtml(formatBaht(total)) + '</div>';
+  if (!cmp || !cmp.ready) { host.innerHTML = html + (cmp ? '<p class="cmp-none">ยังไม่มีข้อมูลเดือนก่อนให้เทียบ</p>' : ''); return; }
+  var a = cumulative(cmp.cur.daily, Math.min(cmp.cut, cmp.days)), b = cumulative(cmp.prev.daily, cmp.prevDays);
+  var span = Math.max(cmp.days, cmp.prevDays);
+  var max = Math.max(a[a.length - 1], b[b.length - 1], 1) * 1.05;
+  var X = function (i) { return (8 + i * 334 / span).toFixed(1); };
+  var Y = function (v) { return (150 - v * 138 / max).toFixed(1); };
+  var pts = function (arr) { return arr.map(function (v, i) { return X(i) + ',' + Y(v); }).join(' '); };
+  var last = a.length - 1, lx = Number(X(last));
+  html += '<div><span class="delta-pill" id="cmpPill"></span></div>' +
+    '<svg viewBox="0 0 350 176" class="cmp-chart" role="img" aria-label="ยอดสะสมเดือนนี้เทียบกับเดือนก่อน">' +
+    '<line x1="8" x2="342" y1="150" y2="150" class="ax"/>' +
+    '<polyline points="' + pts(b) + '" class="l0"/>' +
+    '<polygon points="' + X(0) + ',150 ' + pts(a) + ' ' + X(last) + ',150" class="ar"/>' +
+    '<polyline points="' + pts(a) + '" class="l1"/>' +
+    '<circle cx="' + X(last) + '" cy="' + Y(a[last]) + '" r="5" class="dot"/>' +
+    (cmp.isCurrent && lx > 60 ? '<text x="8" y="170">1</text>' : '') +
+    (cmp.isCurrent && lx < 290 ? '<text x="342" y="170" text-anchor="end">' + span + '</text>' : '') +
+    (cmp.isCurrent ? '<text x="' + Math.min(318, Math.max(32, lx)) + '" y="170" text-anchor="middle">วันนี้ ' + cmp.cut + '</text>'
+      : '<text x="8" y="170">1</text><text x="342" y="170" text-anchor="end">' + span + '</text>') +
+    '</svg><div class="cmp-legend"><span><i></i>' + (cmp.isCurrent ? 'เดือนนี้' : THAI_MONTHS_SHORT[state.monthIndex]) +
+    '</span><span><i class="p"></i>' + (cmp.isCurrent ? 'เดือนที่แล้ว' : THAI_MONTHS_SHORT[cmp.pm]) + '</span></div>';
+  host.innerHTML = html;
+  setDeltaPill($('cmpPill'), cmp, type);
+}
+
+// ===================== (v40) เพิ่มด่วน: กดดินสอค้าง =====================
+var quickItems = [];
+var quickGuard = 0;   // กันนิ้วที่เพิ่งยกจากการกดค้าง ไปโดนปุ่มในหน้าที่เพิ่งเปิด
+
+/** หารายการที่จดบ่อยจากเดือนที่มีในเครื่อง: หมวด + บัญชี + หมายเหตุ เดียวกัน = รายการเดียวกัน ใช้ยอดที่จดช่วงหลัง */
+function buildQuickItems() {
+  var map = {}, accounts = {}, cats = {}, sched = {};
+  allAssetsFlat().forEach(function (a) { accounts[a.name] = true; });
+  (state.categories.expense || []).forEach(function (c) { cats[c.name] = true; });
+  var keyOf = function (x) { return [x.category, x.account, cleanNote(x.note).trim().toLowerCase()].join('|'); };
+  // รายการที่ตั้งให้บันทึกเองทุกเดือน/สัปดาห์อยู่แล้ว ไม่ต้องมาซ้ำในนี้
+  (state.scheduled || []).forEach(function (x) { if (x.active && x.repeat !== 'once') sched[keyOf(x)] = true; });
+  Object.keys(state.months).forEach(function (mk) {
+    (state.months[mk].days || []).forEach(function (d) {
+      (d.items || []).forEach(function (it) {
+        var amt = Number(it.amount) || 0, k = keyOf(it);
+        if (it.type !== 'expense' || amt <= 0 || !accounts[it.account] || !cats[it.category] || sched[k]) return;
+        var e = map[k] || (map[k] = { category: it.category, account: it.account, note: '', count: 0, last: '', seen: [] });
+        e.count++;
+        e.seen.push({ d: d.key, a: amt });
+        if (d.key >= e.last) { e.last = d.key; e.note = cleanNote(it.note).trim(); }
+      });
+    });
+  });
+  // จดแค่ครั้งเดียวยังไม่นับว่า "จดบ่อย"
+  return Object.keys(map).filter(function (k) { return map[k].count >= 2; }).map(function (k) {
+    var e = map[k];
+    // ราคาขึ้นลงได้ จึงดูแค่ 5 ครั้งหลังสุด (เท่ากัน = เอาครั้งล่าสุด)
+    var recent = e.seen.sort(function (x, y) { return y.d > x.d ? 1 : (y.d < x.d ? -1 : 0); }).slice(0, 5);
+    var n = {}, best = null;
+    recent.forEach(function (x) { n[x.a] = (n[x.a] || 0) + 1; });
+    recent.forEach(function (x) { if (best === null || n[x.a] > n[best]) best = x.a; });
+    e.amount = best;
+    return e;
+  }).sort(function (x, y) { return y.count - x.count || (y.last > x.last ? 1 : (y.last < x.last ? -1 : 0)); }).slice(0, 6);
+}
+
+function openQuickAdd() {
+  quickItems = buildQuickItems();
+  renderQuickList();
+  openModal('quickModal');
+}
+
+function renderQuickList() {
+  var host = $('quickList');
+  host.innerHTML = quickItems.length ? '' : '<p class="empty-state">ยังไม่มีรายการที่จดบ่อย จดไปสักพักแล้วจะขึ้นมาให้เอง</p>';
+  quickItems.forEach(function (q) {
+    var row = document.createElement('div');
+    row.className = 'qa-row';
+    var label = q.note || q.category;
+    row.innerHTML = '<button type="button" class="qa-main"><span class="tx-icon" style="--c:' + catColor('expense', q.category) + '">' +
+      iconHtml(categoryIcon('expense', q.category)) + '</span><span class="tx-info"><span class="tx-name">' + escapeHtml(label) + '</span>' +
+      '<span class="tx-account' + (q.saved ? ' saved' : '') + '">' +
+      escapeHtml(q.saved ? 'บันทึกแล้ว' : (q.note ? q.category + ' · ' : '') + q.account) + '</span></span>' +
+      '<b>' + escapeHtml(formatBaht(q.amount)) + '</b></button>' +
+      (q.saved ? '<button type="button" class="qa-undo"' + (q.busy ? ' disabled' : '') + '>' + (q.busy ? 'รอสักครู่' : 'เลิกทำ') + '</button>'
+        : '<button type="button" class="qa-add" aria-label="บันทึก ' + escapeHtml(label) + '">+</button>');
+    row.querySelector('.qa-main').addEventListener('click', function () { if (!q.saved) openQuickInForm(q); });
+    if (q.saved) row.querySelector('.qa-undo').addEventListener('click', function () { undoQuick(q); });
+    else row.querySelector('.qa-add').addEventListener('click', function () { saveQuick(q); });
+    host.appendChild(row);
+  });
+}
+
+/** แตะชื่อรายการ = เปิดฟอร์มเต็มที่กรอกไว้ให้แล้ว เผื่อแก้ยอดก่อนบันทึก */
+function openQuickInForm(q) {
+  closeModal('quickModal');
+  openTxModal(null, { type: 'expense' });
+  setTxDate(todayStr());
+  selectIfExists($('txCategory'), q.category);
+  selectIfExists($('txAccount'), q.account);
+  $('txAmount').value = String(q.amount);
+  $('txNote').value = q.note;
+  updateCalcPreview();
+  renderTxPickers();
+}
+
+function saveQuick(q) {
+  if (q.saved) return;
+  var tx = { dateStr: todayStr(), type: 'expense', category: q.category, account: q.account, amount: q.amount, note: q.note };
+  var d = new Date();
+  state.year = d.getFullYear(); state.monthIndex = d.getMonth();
+  q.saved = tx; q.uid = newUid();
+  q.write = performWrite('addTransaction', [txForSheet(tx)], function () { addTransactionLocal(tx); }, 'บันทึก ' + q.category, q.uid);
+  renderQuickList();
+}
+
+/** เลิกทำ: ยังไม่ได้ส่งขึ้นชีต = เอาออกจากคิว · ส่งไปแล้ว = รอผลก่อน แล้วสั่งลบแถวนั้น */
+function undoQuick(q) {
+  if (!q.saved || q.busy) return;
+  q.busy = true;
+  renderQuickList();
+  var tx = q.saved;
+  var finish = function (ok, msg) { q.busy = false; if (ok) q.saved = null; renderQuickList(); showToast(msg); };
+  q.write
+    .then(function () { return state.syncing ? state.syncPromise : null; })
+    .then(function () { return outboxAll(); })
+    .then(function (items) {
+      var entry = items.filter(function (it) { return it.uid === q.uid; })[0];
+      if (entry) {
+        if (sentUids[q.uid]) { finish(false, 'ยังไม่ได้คำตอบจากชีต ลองเลิกทำอีกครั้งหลังซิงก์'); return; }
+        return outboxDelete(entry.id).then(function () {
+          removePendingLocal(tx);
+          return persistLocalState();
+        }).then(refreshOutboxCount).then(function () { renderSyncStatus(); renderCurrentTab(); finish(true, 'เลิกทำแล้ว'); });
+      }
+      var d = parseDateStr(tx.dateStr), mk = monthKey(d.getFullYear(), d.getMonth()), month = state.months[mk];
+      var day = month && (month.days || []).filter(function (x) { return x.key === tx.dateStr; })[0];
+      var hit = null;
+      ((day && day.items) || []).forEach(function (it) {
+        if (!it.pending && it.rowIndex && sameTx(it, tx) && (!hit || it.rowIndex > hit.rowIndex)) hit = it;
+      });
+      if (!hit) { finish(false, 'หารายการนี้ไม่เจอ ลองลบจากหน้าหลักแทน'); return; }
+      return performWrite('deleteTransaction', [month.sheetName, hit.rowIndex, expectedOf(hit, tx.dateStr)],
+        function () { deleteTransactionLocal(mk, hit.rowIndex); }, 'เลิกทำ ' + tx.category)
+        .then(function () { finish(true, 'เลิกทำแล้ว'); });
+    })
+    .catch(function (err) { console.warn('undo failed', err); finish(false, 'เลิกทำไม่สำเร็จ ลองลบจากหน้าหลักแทน'); });
+}
+
+/** กดดินสอค้าง ~0.45 วิ = เพิ่มด่วน · แตะปกติ = ฟอร์มเต็มเหมือนเดิม */
+function bindFabHold() {
+  var slot = document.querySelector('.nav-add-slot');
+  var timer = null, held = false, x0 = 0, y0 = 0;
+  var cancel = function () { clearTimeout(timer); timer = null; };
+  slot.addEventListener('pointerdown', function (e) {
+    held = false; x0 = e.clientX; y0 = e.clientY; cancel();
+    timer = setTimeout(function () { held = true; quickGuard = Infinity; openQuickAdd(); }, 450);
+  });
+  slot.addEventListener('pointermove', function (e) { if (Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) > 14) cancel(); });
+  ['pointerup', 'pointercancel'].forEach(function (n) {
+    window.addEventListener(n, function () { cancel(); if (quickGuard === Infinity) quickGuard = Date.now() + 350; });
+  });
+  slot.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  slot.addEventListener('click', function (e) {
+    if (held) { held = false; e.stopPropagation(); e.preventDefault(); }
+  }, true);
+  $('quickModal').addEventListener('click', function (e) {
+    if (Date.now() < quickGuard) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
+}
+
+// ===================== (v40) เลือกเดือน =====================
+var pickYear = 0;
+function openMonthPicker() {
+  pickYear = state.year;
+  renderMonthPicker();
+  openModal('monthModal');
+}
+function renderMonthPicker() {
+  var now = new Date();
+  $('mpYear').textContent = 'พ.ศ. ' + (pickYear + 543);
+  $('mpGrid').innerHTML = THAI_MONTHS_SHORT.map(function (n, i) {
+    var cls = (pickYear === state.year && i === state.monthIndex ? 'selected' : '') +
+      (pickYear === now.getFullYear() && i === now.getMonth() ? ' now' : '');
+    return '<button type="button" class="' + cls + '" data-m="' + i + '">' + n + '</button>';
+  }).join('');
+  $('mpCalendar').hidden = state.tab !== 'home';
+  $('mpCalendar').textContent = homeView() === 'calendar' ? 'ปิดปฏิทินรายวัน' : 'เปิดปฏิทินรายวัน';
+}
+
 function renderAnalysis() {
   var month = currentMonth();
   var host = $('chartHost');
@@ -1886,6 +2168,9 @@ function renderAnalysis() {
 
   if (state.analysisType === 'all') {
     summaryAll.hidden = false;
+    $('compareCard').hidden = true;
+    $('analysisListHead').hidden = true;
+    $('chartHead').hidden = true;
     var comb = computeAnalysisCombined(month);
 
     $('allIncomeTotal').textContent = formatBaht(comb.totalIncome);
@@ -1899,7 +2184,7 @@ function renderAnalysis() {
       { label: 'ค่าใช้จ่าย', value: comb.totalExpense, color: 'var(--red)' }
     ]);
 
-    if (!comb.categories.length) { emptyEl.hidden = false; $('analysisTop').hidden = true; return; }
+    if (!comb.categories.length) { host.innerHTML = ''; emptyEl.hidden = false; $('analysisTop').hidden = true; return; }
     emptyEl.hidden = true;
 
     comb.categories.forEach(function (c) {
@@ -1923,21 +2208,45 @@ function renderAnalysis() {
   summaryAll.hidden = true;
   var data = computeAnalysis(month, state.analysisType);
   var valueColor = state.analysisType === 'income' ? 'var(--green)' : 'var(--red)';
-  host.innerHTML = renderDonutSvg(data.categories, data.total, 'รวม', valueColor);
+  host.innerHTML = data.categories.length ? renderDonutSvg(data.categories, data.total, 'รวม', valueColor) : '';
+  $('chartHead').hidden = !data.categories.length;
+  $('analysisListHead').hidden = !data.categories.length;
+  $('compareCard').hidden = !data.categories.length;
 
   if (!data.categories.length) { emptyEl.hidden = false; $('analysisTop').hidden = true; return; }
   emptyEl.hidden = true;
 
-  data.categories.forEach(function (c) {
+  var type = state.analysisType;
+  var cmp = monthCompare(state.year, state.monthIndex, type);
+  var ready = cmp && cmp.ready;
+  renderCompareCard(cmp, type, data.total);
+  $('analysisListHead').innerHTML = '<b>' + (ready ? 'เทียบทีละหมวด' : 'แยกตามหมวด') + '</b>' + (ready
+    ? '<span>กับ' + (cmp.isCurrent ? 'วันที่ 1–' + Math.min(cmp.cut, cmp.prevDays) + ' ' : '') + THAI_MONTHS_SHORT[cmp.pm] + '</span>' : '');
+
+  var rows = data.categories.slice();
+  // หมวดที่เดือนก่อนมีแต่เดือนนี้ไม่มี ก็ต้องโชว์ ไม่งั้นผลต่างรวมกันไม่ลงตัว
+  if (ready) Object.keys(cmp.prev.cats).forEach(function (n) {
+    if (!data.categories.some(function (c) { return c.name === n; })) rows.push({ name: n, amount: 0, percent: 0, color: 'var(--border)', gone: true });
+  });
+  var top = data.categories[0].amount || 1;
+  rows.forEach(function (c) {
     var row = document.createElement('div');
     row.className = 'analysis-row';
+    var delta = '';
+    if (ready) {
+      var dv = Math.round((cmp.cur.cats[c.name] || 0) - (cmp.prev.cats[c.name] || 0));
+      delta = '<span class="an-delta ' + (dv === 0 ? '' : ((type === 'income' ? dv > 0 : dv < 0) ? 'good' : 'bad')) + '">' +
+        (dv === 0 ? 'เท่าเดิม' : (dv > 0 ? '+' : '−') + Math.abs(dv).toLocaleString('en-US')) + '</span>';
+    }
     row.innerHTML =
-      '<span class="color-dot" style="background:' + c.color + '"></span>' +
-      '<span class="analysis-name">' + escapeHtml(c.name) + '</span>' +
+      '<span class="tx-icon" style="--c:' + c.color + '">' + iconHtml(categoryIcon(type, c.name)) + '</span>' +
+      '<span class="an-mid"><span class="an-line"><span class="analysis-name">' + escapeHtml(c.name) + '</span>' +
       '<span class="analysis-percent">' + escapeHtml(String(c.percent)) + '%</span>' +
-      '<span class="analysis-amount">' + escapeHtml(formatBaht(c.amount)) + '</span>';
+      '<b>' + escapeHtml(formatBaht(c.amount)) + '</b></span>' +
+      '<span class="an-bar"><i style="width:' + Math.max(c.amount ? 2 : 0, c.amount / top * 100).toFixed(1) + '%;background:' + c.color + '"></i></span></span>' + delta;
     listEl.appendChild(row);
-    var box = attachCategoryExpand(row, month, state.analysisType, c.name);
+    if (c.gone) return;
+    var box = attachCategoryExpand(row, month, type, c.name);
     if (box) listEl.appendChild(box);
   });
   renderTopItems(month, state.analysisType);
@@ -1946,6 +2255,7 @@ function renderAnalysis() {
 // ===================== หน้าเพิ่มเติม: เมนูไอคอน =====================
 
 var MORE_MENU = [
+  { label: 'เพิ่มด่วน', icon: 'quick', action: function () { openQuickAdd(); } },
   { label: 'หมวดหมู่', icon: 'categories', page: 'categories' },
   { label: 'บัญชี', icon: 'accounts', tab: 'assets' },
   { label: 'โอนเงิน', icon: 'transfer', action: function () { openTxModal(null); setTxType('transfer'); applyLastAccounts('transfer'); renderTxPickers(); } },
@@ -3178,14 +3488,13 @@ function switchTab(tab) {
   });
   document.querySelectorAll('.tab-panel').forEach(function (p) { p.classList.remove('active'); });
   $('tab-' + tab).classList.add('active');
-  $('monthNav').style.display = (tab === 'home' || tab === 'analysis') ? 'flex' : 'none';
+  $('monthNav').hidden = !(tab === 'home' || tab === 'analysis');
   renderCurrentTab();
 }
 
-function shiftMonth(delta) {
-  state.monthIndex += delta;
-  if (state.monthIndex < 0) { state.monthIndex = 11; state.year--; }
-  if (state.monthIndex > 11) { state.monthIndex = 0; state.year++; }
+function goToMonth(y, m) {
+  state.year = y;
+  state.monthIndex = m;
   renderCurrentTab();
 
   // เดือนที่ยังไม่มีในเครื่อง — ถ้าออนไลน์ก็ดึงมาให้เลย แล้วเก็บไว้ดูออฟไลน์ได้ในอนาคต
@@ -3216,8 +3525,28 @@ function bindEvents() {
     var f = findAssetLocal(state.historyAsset);
     if (f) openEditBalanceModal(f.asset, f.group);
   });
-  on('prevMonthBtn', 'click', function () { shiftMonth(-1); });
-  on('nextMonthBtn', 'click', function () { shiftMonth(1); });
+  on('monthNav', 'click', openMonthPicker);
+  on('mpPrev', 'click', function () { pickYear--; renderMonthPicker(); });
+  on('mpNext', 'click', function () { pickYear++; renderMonthPicker(); });
+  on('mpGrid', 'click', function (e) {
+    var b = e.target.closest('[data-m]');
+    if (b) { closeModal('monthModal'); scrollMainTop(); goToMonth(pickYear, Number(b.dataset.m)); }
+  });
+  on('mpToday', 'click', function () {
+    var n = new Date();
+    closeModal('monthModal'); scrollMainTop(); goToMonth(n.getFullYear(), n.getMonth());
+  });
+  on('mpCalendar', 'click', function () {
+    closeModal('monthModal');
+    setHomeView(homeView() === 'calendar' ? 'list' : 'calendar');
+  });
+  on('homeCompare', 'click', function () {
+    state.analysisType = 'expense';
+    document.querySelectorAll('#analysisSegment .seg-btn').forEach(function (b) { b.classList.toggle('active', b.dataset.type === 'expense'); });
+    switchTab('analysis');
+  });
+  on('quickFullBtn', 'click', function () { closeModal('quickModal'); openTxModal(null); });
+  bindFabHold();
   on('syncBtn', 'click', function () { fullSync({ notify: true }); });
   on('syncStatus', 'click', function () { if (state.failedWrites && state.failedWrites.length) reviewFailedWrites(); });
   on('forceSyncBtn', 'click', function () { fullSync({ notify: true }); });
@@ -3336,7 +3665,6 @@ function bindEvents() {
   });
   on('hapticsToggle', 'change', function (e) { setPref(HAPTICS_KEY, e.target.checked); if (e.target.checked) haptic(); });
   on('mascotToggle', 'change', function (e) { setPref(MASCOT_KEY, e.target.checked); applyMascot(); });
-  if (window.MMT_ICONS && $('fabIcon')) $('fabIcon').innerHTML = window.MMT_ICONS.pencil;
 
   // หมูโผล่ที่ขอบบนของทุกหน้าต่าง: ย้ายเนื้อหาไปไว้ในกล่องที่เลื่อนได้ แล้ววางหมูไว้เหนือกล่อง
   // (ถ้าวางในกล่องที่เลื่อนได้ตรง ๆ หมูจะโดนตัดขอบ)
@@ -3379,10 +3707,6 @@ function bindEvents() {
   on('saveReorderBtn', 'click', saveReorder);
 
   // ปฏิทินหน้าหลัก + ตัวเลือกวันที่ในฟอร์ม
-  on('monthLabelBtn', 'click', function () {
-    if (state.tab !== 'home') return;
-    setHomeView(homeView() === 'calendar' ? 'list' : 'calendar');
-  });
   on('clearDayFilterBtn', 'click', function () { state.selectedDay = null; renderHome(); });
   on('txDateBtn', 'click', toggleDatePicker);
   on('dpPrev', 'click', function () { shiftDatePicker(-1); });

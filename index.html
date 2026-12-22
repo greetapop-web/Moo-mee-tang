@@ -6,6 +6,7 @@
   <title>Moo Mee Tang</title>
 
   <link rel="manifest" href="manifest.json">
+  <link rel="preload" href="font-thai.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
 
   <!-- ทำให้เปิดจากไอคอนหน้าจอโฮมแล้วเต็มจอเหมือนแอปจริง (iOS) -->
@@ -47,40 +48,34 @@
 
     <header class="app-header">
       <div class="header-top">
-        <div class="brand">
-          <img class="brand-logo" src="icons/icon-192.png" alt="">
-          <img class="brand-word" src="img/wordmark.png" alt="หมูมีตัง">
-        </div>
+        <img class="brand-word" src="img/wordmark.png" alt="หมูมีตัง">
         <div class="header-right">
-          <img class="header-pig mascot mascot-tap" src="img/pig-wave.png" alt="">
-          <button id="syncBtn" class="sync-btn" title="ซิงก์ข้อมูล">⟳</button>
+          <button id="monthNav" class="month-pill" aria-label="เลือกเดือน"><span id="monthLabel">…</span><i>▾</i></button>
+          <button id="syncBtn" class="sync-btn" aria-label="ซิงก์ข้อมูล"><svg viewBox="0 0 24 24" class="ln"><path d="M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5"/></svg><em id="syncDot"></em></button>
         </div>
       </div>
-      <div id="syncStatus" class="sync-status">กำลังเริ่มระบบ...</div>
-      <div class="month-nav" id="monthNav">
-        <button id="prevMonthBtn" class="nav-arrow" aria-label="เดือนก่อนหน้า">‹</button>
-        <button id="monthLabelBtn" class="month-label-btn" aria-label="แสดง/ซ่อนปฏิทิน">
-          <span id="monthLabel">…</span><span id="calToggleIcon" class="cal-toggle-icon">📅</span>
-        </button>
-        <button id="nextMonthBtn" class="nav-arrow" aria-label="เดือนถัดไป">›</button>
-      </div>
+      <div id="syncStatus" class="sync-status" role="status" hidden></div>
     </header>
 
     <main>
 
       <!-- หน้ารวม (รายรับ-จ่ายรายวัน) -->
       <section id="tab-home" class="tab-panel active">
-        <div class="summary-card has-pig">
-          <img class="pig-deco pig-home mascot mascot-tap" src="img/pig-card.png" alt="">
-          <div class="balance-label">💖 เงินซื้อความสุข</div>
-          <div class="balance-amount happy-amount" id="happyTotal">฿0</div>
+        <div class="hero">
+          <img class="hero-pig mascot mascot-tap" src="img/pig-cheer.png" alt="">
+          <div class="hero-label">เงินซื้อความสุข</div>
+          <div class="hero-amount" id="happyTotal">฿0</div>
           <div class="happy-parts" id="happyParts"></div>
-          <div class="wallet-pair" id="walletPair"></div>
-          <div class="summary-row month-mini">
-            <span>เดือนนี้ สุทธิ <b id="homeBalance">฿0</b></span>
-            <span>จ่าย <b class="text-expense" id="homeExpense">฿0</b> · รับ <b class="text-income" id="homeIncome">฿0</b></span>
-          </div>
         </div>
+        <div class="wallet-pair" id="walletPair"></div>
+        <div class="month-line">
+          <div>
+            <small id="homeSpentLabel">เดือนนี้ใช้ไป</small>
+            <b id="homeExpense">฿0</b>
+          </div>
+          <button type="button" id="homeCompare" class="delta-pill" hidden></button>
+        </div>
+        <div class="month-sub">รับ <b class="text-income" id="homeIncome">฿0</b> · สุทธิ <b id="homeBalance">฿0</b></div>
         <div id="homeCalendar" class="home-calendar" hidden></div>
         <div id="dayFilterBar" class="day-filter" hidden>
           <span>แสดงเฉพาะ <b id="dayFilterLabel"></b></span>
@@ -88,7 +83,7 @@
         </div>
         <div id="dayList" class="day-list"></div>
         <img id="homeEmptyPig" class="empty-pig mascot mascot-tap" src="img/pig-sleep.png" alt="" hidden>
-        <div id="homeEmpty" class="empty-state" hidden>ยังไม่มีรายการในเดือนนี้ กดปุ่ม ✏️ เพื่อเริ่มบันทึก</div>
+        <div id="homeEmpty" class="empty-state" hidden>ยังไม่มีรายการในเดือนนี้ กดปุ่มดินสอ เพื่อเริ่มบันทึก</div>
       </section>
 
       <!-- หน้ารวมสินทรัพย์ -->
@@ -109,7 +104,6 @@
 
       <!-- หน้าวิเคราะห์ -->
       <section id="tab-analysis" class="tab-panel">
-        <img class="analysis-hero mascot mascot-tap" src="img/pig-analyst.png" alt="">
         <div class="segmented" id="analysisSegment">
           <button class="seg-btn active" data-type="expense">ค่าใช้จ่าย</button>
           <button class="seg-btn" data-type="income">รายได้</button>
@@ -122,10 +116,13 @@
           <div><span>สุทธิ</span><b id="allNetTotal">฿0</b></div>
         </div>
 
+        <div id="compareCard" class="compare-card" hidden></div>
+        <div id="analysisListHead" class="sec-head" hidden></div>
+        <div id="analysisList" class="analysis-list"></div>
         <div class="chart-wrap">
+          <div id="chartHead" class="sec-head" hidden><b>สัดส่วนแต่ละหมวด</b></div>
           <div id="chartHost" class="chart-host"></div>
         </div>
-        <div id="analysisList" class="analysis-list"></div>
         <div id="analysisEmpty" class="empty-state" hidden>ยังไม่มีข้อมูลในเดือนนี้</div>
         <div id="analysisTop" class="analysis-top" hidden></div>
       </section>
@@ -209,13 +206,13 @@
     </main>
 
     <nav class="bottom-nav">
-      <button class="nav-btn active" data-tab="home"><span class="nav-icon">🏠</span><span>หน้าหลัก</span></button>
-      <button class="nav-btn" data-tab="assets"><span class="nav-icon">👛</span><span>สินทรัพย์</span></button>
+      <button class="nav-btn active" data-tab="home"><span class="nav-icon"><svg viewBox="0 0 24 24" class="ln"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg></span><span>หน้าหลัก</span></button>
+      <button class="nav-btn" data-tab="assets"><span class="nav-icon"><svg viewBox="0 0 24 24" class="ln"><path d="M4 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 7a2 2 0 0 1 2-2h10M16 13.5h.01"/></svg></span><span>สินทรัพย์</span></button>
       <div class="nav-add-slot">
-        <button id="fabAdd" class="nav-add" aria-label="จดบันทึกรายการ"><span id="fabIcon" class="fab-icon"></span></button>
+        <button id="fabAdd" class="nav-add" aria-label="จดบันทึกรายการ (กดค้าง = เพิ่มด่วน)"><svg viewBox="0 0 24 24" class="ln"><path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/></svg></button>
       </div>
-      <button class="nav-btn" data-tab="analysis"><span class="nav-icon">📊</span><span>การวิเคราะห์</span></button>
-      <button class="nav-btn" data-tab="more"><span class="nav-icon">⋯</span><span>เพิ่มเติม</span></button>
+      <button class="nav-btn" data-tab="analysis"><span class="nav-icon"><svg viewBox="0 0 24 24" class="ln"><path d="M5 20v-7M12 20V5M19 20V10"/></svg></span><span>วิเคราะห์</span></button>
+      <button class="nav-btn" data-tab="more"><span class="nav-icon dots"><svg viewBox="0 0 24 24" class="ln"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span><span>เพิ่มเติม</span></button>
     </nav>
   </div>
 
@@ -534,6 +531,38 @@
       <p class="about-text">ลำดับนี้ใช้ทั้งในหน้านี้และในรายการเลือกหมวดหมู่ตอนบันทึก</p>
       <div id="reorderList" class="reorder-list"></div>
       <button id="saveReorderBtn" class="primary-btn">บันทึกลำดับ</button>
+    </div>
+  </div>
+
+  <!-- (v40) เพิ่มด่วน: กดดินสอค้าง -->
+  <div id="quickModal" class="modal-overlay">
+    <div class="modal" data-no-wrap="1">
+      <div class="modal-scroll">
+        <div class="qa-head">
+          <div><h2>เพิ่มด่วน</h2><small>รายการที่จดบ่อย แตะ + บันทึกเป็นของวันนี้เลย</small></div>
+          <img class="mascot mascot-tap" src="img/pig-wave.png" alt="">
+        </div>
+        <div id="quickList"></div>
+        <button type="button" id="quickFullBtn" class="soft-btn">กรอกเองแบบเต็ม</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- (v40) เลือกเดือน -->
+  <div id="monthModal" class="modal-overlay">
+    <div class="modal" data-no-wrap="1">
+      <div class="modal-scroll">
+        <div class="mp-head">
+          <button type="button" id="mpPrev" class="nav-arrow" aria-label="ปีก่อนหน้า">‹</button>
+          <b id="mpYear"></b>
+          <button type="button" id="mpNext" class="nav-arrow" aria-label="ปีถัดไป">›</button>
+        </div>
+        <div id="mpGrid" class="mp-grid"></div>
+        <div class="mp-btns">
+          <button type="button" id="mpToday" class="soft-btn">เดือนนี้</button>
+          <button type="button" id="mpCalendar" class="soft-btn">เปิดปฏิทินรายวัน</button>
+        </div>
+      </div>
     </div>
   </div>
 

@@ -69,6 +69,10 @@
       '<rect x="15" y="37" width="6" height="5" rx="1" fill="#c9cde6"/>' +
       '<circle cx="44" cy="44" r="13" fill="#f7d36b" ' + O + '/>' +
       '<path d="M44 37 V44 L49 47" fill="none" ' + O + '/>'),
+    // เพิ่มด่วน: สายฟ้า
+    quick: svg(
+      '<circle cx="32" cy="32" r="22" fill="#cfe6fb" ' + O + '/>' +
+      '<path d="M35 14 L20 36 H31 L28 50 L44 28 H33 Z" fill="#f7d36b" ' + O + '/>'),
     // ดินสอ (ปุ่มจดบันทึก)
     pencil: svg(
       '<g transform="rotate(45 32 32)">' +

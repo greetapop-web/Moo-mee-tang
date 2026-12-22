@@ -1,14 +1,14 @@
 /* style.css — ธีมมืดของ Moo Mee Tang (ยกมาจากเวอร์ชันเว็บเดิม + ส่วนที่เพิ่มสำหรับสถานะออฟไลน์/ซิงก์) */
 
 :root{
-  --radius-lg:20px; --radius-md:14px; --radius-sm:10px;
+  --radius-lg:24px; --radius-md:18px; --radius-sm:12px;
   /* ธีมเริ่มต้น: ทะเลยามค่ำ */
-  --bg-page:#121317; --bg-card:#1c1e24; --bg-card-alt:#22242c; --border:#2a2d34;
-  --header-start:#0f3a4d; --header-end:#16606e; --header-text:#ffffff;
-  --text-primary:#f2f3f5; --text-secondary:#9aa1ab;
-  --green:#5fd68a; --red:#ff7a7a; --gold:#f2c14e; --on-gold:#1a1300;
-  --accent:#4fb3d9; --on-accent:#0b1116;
-  --toast-bg:#2a2d34; --toast-text:#f2f3f5; --shadow:rgba(0,0,0,0.45); --nav-active:var(--gold);
+  --bg-page:#0e1416; --bg-card:#182023; --bg-card-alt:#212b2f; --border:#2a363a;
+  --header-start:#123f49; --header-end:#17616f; --header-text:#ffffff;
+  --text-primary:#f1f5f5; --text-secondary:#9cabad;
+  --green:#6fdc9a; --red:#ff9185; --gold:#f2c14e; --on-gold:#1a1300;
+  --accent:#5cc8d6; --on-accent:#06171a;
+  --toast-bg:#2c383c; --toast-text:#f2f3f5; --shadow:rgba(0,0,0,0.45); --nav-active:var(--accent);
   color-scheme:dark;
 }
 /* หมูชมพู (สว่าง) — เข้ากับไอคอนแอป */
@@ -911,3 +911,186 @@ button,input,label,.tx-row,.asset-main,.cat-tile{touch-action:manipulation;}
 .ss-cancel{width:100%;border:none;background:var(--bg-card-alt);color:var(--accent);font:inherit;font-weight:700;font-size:16px;
   padding:14px;border-radius:16px;cursor:pointer;}
 .ss-note{display:block;font-size:11px;margin-top:4px;opacity:.85;line-height:1.4;}
+
+/* =====================================================================
+   v40: หน้าตาใหม่ — แถบบนเตี้ยลง ยอดเงินเด่น ลดกรอบซ้อนกัน ไอคอนเส้น
+   ===================================================================== */
+@font-face{font-family:Anuphan;src:url(font-thai.woff2) format('woff2');font-weight:100 700;font-display:swap;unicode-range:U+0E00-0E7F,U+200B-200D;}
+@font-face{font-family:Anuphan;src:url(font-latin.woff2) format('woff2');font-weight:100 700;font-display:swap;unicode-range:U+0000-00FF,U+2013-2014,U+2018-201E,U+2022,U+2026,U+2190-2193,U+2212;}
+html,body{font-family:Anuphan,-apple-system,BlinkMacSystemFont,"Segoe UI",Sarabun,Tahoma,sans-serif;}
+button,input,select,textarea{font-family:inherit;}
+.ln{width:24px;height:24px;display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;}
+
+/* ---- ส่วนหัว ---- */
+#app:not([hidden]){background:radial-gradient(120% 340px at 50% 0,var(--header-end),transparent) no-repeat;}
+#app > .app-header{background:none;padding:calc(8px + env(safe-area-inset-top)) 20px 8px;overflow:visible;}
+.app-header::before{display:none;}
+.header-top{min-height:44px;gap:10px;}
+.brand-word,html.no-mascot .brand-word{height:40px;max-height:40px;max-width:46%;width:auto;flex:0 1 auto;filter:none;}
+.header-right{gap:8px;}
+.month-pill{display:flex;align-items:center;gap:6px;height:44px;padding:0 16px;border:none;border-radius:22px;cursor:pointer;
+  background:color-mix(in srgb,var(--bg-card) 72%,transparent);color:var(--text-primary);font-size:15px;font-weight:600;}
+.month-pill[hidden]{display:none;}
+.month-pill i{font-style:normal;font-size:12px;opacity:.7;}
+#monthLabel{font-size:15px;}
+.sync-btn{position:relative;width:44px;height:44px;border-radius:22px;display:grid;place-items:center;padding:0;
+  background:color-mix(in srgb,var(--bg-card) 72%,transparent);color:var(--text-primary);}
+.sync-btn .ln{width:20px;height:20px;}
+.sync-btn.spinning{animation:none;}
+.sync-btn.spinning .ln{animation:spin 1s linear infinite;}
+.sync-btn .sync-dot{position:absolute;right:2px;top:2px;width:11px;height:11px;border:2px solid var(--bg-page);}
+.sync-status{margin:6px 0 2px;font-size:13px;color:var(--header-text);cursor:pointer;}
+/* ธีมสว่าง: แถบนาฬิกาของ iPhone เป็นตัวขาวเสมอ หัวแอปจึงต้องเป็นสีเข้มพอให้อ่านออก */
+:root:is([data-theme="pink"],[data-theme="mint"],[data-theme="sky"],[data-theme="piggy"]) #app:not([hidden]){background:none;}
+:root:is([data-theme="pink"],[data-theme="mint"],[data-theme="sky"],[data-theme="piggy"]) #app > .app-header{
+  background:linear-gradient(160deg,var(--header-start),var(--header-end));border-radius:0 0 26px 26px;padding-bottom:14px;}
+:root:is([data-theme="pink"],[data-theme="mint"],[data-theme="sky"],[data-theme="piggy"]) :is(.month-pill,.sync-btn){background:#ffffffe6;}
+:root[data-theme="piggy"]{--text-secondary:#5b7360;--green:#23814a;--red:#cf3f63;}
+#app > main{padding:12px 20px 48px;}
+
+/* ---- หน้าหลัก ---- */
+.hero{position:relative;padding:4px 0 18px;}
+.hero-label{font-size:16px;font-weight:500;opacity:.88;}
+.hero-amount{font-size:48px;line-height:1.2;font-weight:700;letter-spacing:-1px;white-space:nowrap;}
+.hero-amount.long{font-size:38px;line-height:1.5;}
+.hero-amount.neg{color:var(--red);}
+.hero-pig{position:absolute;right:0;top:-10px;height:100px;width:auto;animation:pig-bob 3.2s ease-in-out infinite;}
+@media (prefers-reduced-motion:reduce){.hero-pig,.sync-btn.spinning .ln{animation:none;}}
+.happy-parts{display:flex;justify-content:space-between;gap:10px;margin:12px 0 0;}
+.happy-chip{display:block;flex:0 1 auto;background:none;border:none;border-radius:10px;padding:4px 0;text-align:left;}
+.happy-chip .hc-name{display:block;font-size:13px;}
+.happy-chip b{font-size:16px;font-weight:600;}
+.wallet-pair{gap:12px;margin-bottom:16px;}
+.wallet-card{display:block;background:var(--bg-card);border:none;border-radius:22px;padding:14px 16px;}
+.wc-top{display:flex;align-items:center;gap:7px;font-size:15px;font-weight:500;white-space:nowrap;}
+.wallet-card .wc-ico{width:22px;height:22px;font-size:18px;}
+.wallet-card .wc-ico img{width:22px;height:22px;border-radius:6px;}
+.wallet-card b{display:block;font-size:24px;font-weight:700;margin:2px 0 4px;overflow:hidden;text-overflow:ellipsis;}
+.wallet-card small{display:block;font-size:13.5px;}
+.wallet-card small u{text-decoration:none;font-weight:700;color:var(--accent);}
+.wallet-card small.dim{color:var(--text-secondary);font-size:13px;}
+.month-line{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;}
+.month-line small{display:block;font-size:13px;color:var(--text-secondary);}
+.month-line b{font-size:20px;font-weight:700;}
+.month-sub{font-size:13.5px;color:var(--text-secondary);margin:2px 0 18px;}
+.month-sub b{font-weight:600;}
+.delta-pill{display:inline-block;border:none;border-radius:20px;padding:8px 13px;font-size:13.5px;font-weight:600;
+  color:var(--text-secondary);background:var(--bg-card-alt);}
+.delta-pill[hidden]{display:none;}
+.delta-pill.good{color:var(--green);background:color-mix(in srgb,var(--green) 14%,transparent);}
+.delta-pill.bad{color:var(--red);background:color-mix(in srgb,var(--red) 14%,transparent);}
+button.delta-pill{min-height:38px;cursor:pointer;}
+
+/* ---- แถวรายการ ---- */
+.day-group{margin-bottom:12px;}
+.day-header{font-size:14.5px;padding:0 0 2px;}
+.day-header b{color:var(--text-primary);font-weight:600;}
+.tx-card{background:none;border:none;border-radius:0;overflow:visible;}
+.tx-row{border:none;padding:8px;margin:0 -8px;border-radius:16px;min-height:60px;}
+.tx-row:active{background:var(--bg-card);}
+.tx-row.pending{background:none;}
+.tx-icon{width:44px;height:44px;border-radius:15px;font-size:21px;flex:none;
+  background:color-mix(in srgb,var(--c,var(--text-secondary)) 22%,transparent);}
+.tx-name{font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.tx-account{font-size:13px;}
+.tx-amount{font-size:16.5px;font-weight:600;}
+.tx-amount.expense,.top-amount.expense{color:var(--text-primary);}
+.tx-row .tx-cat{padding:0;background:none !important;color:var(--text-primary) !important;font-size:16px;}
+.pending-badge{margin:0 6px 0 0;font-size:11.5px;color:var(--text-primary);background:color-mix(in srgb,var(--gold) 30%,transparent);}
+
+/* ---- แถบเมนูล่าง ---- */
+#app > .bottom-nav{border:none;border-radius:26px 26px 0 0;padding:10px 6px max(8px,calc(env(safe-area-inset-bottom) - 12px));}
+.nav-btn{font-size:12px;font-weight:500;gap:2px;padding:2px 0;}
+.nav-icon{line-height:1;}
+.nav-icon.dots .ln{stroke-width:3.2;}
+.nav-add{width:62px;height:62px;border:none;border-radius:22px;margin-top:-28px;padding:0;background:var(--gold);color:var(--on-gold);
+  box-shadow:0 8px 20px -6px var(--shadow);}
+:root[data-theme="piggy"] .nav-add{background:#d9527b;color:#fff;}
+.nav-add .ln{width:28px;height:28px;pointer-events:none;}
+.nav-add-slot,.nav-add{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;}
+
+/* ---- การ์ด/ปุ่มหน้าอื่น ๆ ให้เข้าชุด ---- */
+.summary-card,.asset-card,.summary-pair,.menu-tile,.more-hello,.setting-row,.conn-box,.sched-row,.home-calendar,.cat-tile{border-color:transparent;}
+.asset-card,.setting-row,.sched-row{border-radius:18px;}
+.sched-row.pending{border-color:var(--border);}
+.secondary-btn{border:none;border-radius:18px;min-height:48px;font-weight:600;}
+.primary-btn{border-radius:18px;min-height:50px;}
+.modal{border-radius:30px 30px 0 0;}
+.modal-scroll{border-radius:30px 30px 0 0;}
+#txModal .modal.tx-sheet{border-radius:30px 30px 0 0;}
+.soft-btn{width:100%;min-height:50px;border:none;border-radius:18px;background:var(--bg-card-alt);color:var(--text-primary);
+  font-size:15.5px;font-weight:600;cursor:pointer;}
+.soft-btn[hidden]{display:none;}
+.segmented{border-radius:18px;background:var(--bg-card);}
+.modal .segmented{background:var(--bg-card-alt);}
+.seg-btn{border-radius:14px;font-size:14px;}
+#analysisSegment .seg-btn.active{background:var(--bg-card-alt);color:var(--text-primary);}
+.sec-head{display:flex;justify-content:space-between;align-items:baseline;margin:20px 0 8px;font-size:15.5px;}
+.sec-head[hidden]{display:none;}
+.sec-head b{font-weight:600;}
+.sec-head span{font-size:13.5px;color:var(--text-secondary);}
+
+/* ---- หน้าวิเคราะห์ ---- */
+.compare-card{background:var(--bg-card);border-radius:24px;padding:16px 18px;}
+.compare-card[hidden]{display:none;}
+.compare-card>small{font-size:14px;color:var(--text-secondary);}
+.cmp-total{font-size:36px;line-height:1.25;font-weight:700;letter-spacing:-.5px;margin-bottom:6px;}
+.cmp-none{margin:6px 0 0;font-size:13.5px;color:var(--text-secondary);}
+.cmp-chart{display:block;width:100%;height:auto;margin-top:8px;}
+.cmp-chart text{font-size:13px;fill:var(--text-secondary);}
+.cmp-chart .ax{stroke:var(--border);}
+.cmp-chart .l1{fill:none;stroke:var(--accent);stroke-width:3;stroke-linejoin:round;}
+.cmp-chart .l0{fill:none;stroke:var(--text-secondary);stroke-width:2;stroke-dasharray:4 5;}
+.cmp-chart .ar{fill:var(--accent);opacity:.14;}
+.cmp-chart .dot{fill:var(--accent);stroke:var(--bg-card);stroke-width:2;}
+.cmp-legend{display:flex;gap:18px;font-size:13.5px;color:var(--text-secondary);margin-top:4px;}
+.cmp-legend i{display:inline-block;width:18px;margin-right:6px;vertical-align:middle;border-top:3px solid var(--accent);}
+.cmp-legend i.p{border-top:2px dashed var(--text-secondary);}
+.analysis-list:not(:empty){background:var(--bg-card);border-radius:24px;padding:6px 14px;}
+.analysis-row{border:none;gap:12px;padding:8px 0;min-height:54px;}
+.analysis-row .tx-icon{width:38px;height:38px;border-radius:13px;font-size:18px;}
+.an-mid{flex:1;min-width:0;}
+.an-line{display:flex;align-items:baseline;gap:6px;margin-bottom:5px;font-size:15px;}
+.an-line .analysis-name{flex:0 1 auto;font-size:15px;font-weight:600;}
+.an-line .analysis-percent{width:auto;font-size:12.5px;flex:1;text-align:left;}
+.an-line b{font-weight:600;white-space:nowrap;}
+.an-bar{display:block;height:6px;border-radius:6px;background:var(--bg-card-alt);overflow:hidden;}
+.an-bar i{display:block;height:100%;border-radius:6px;}
+.an-delta{flex:none;min-width:52px;text-align:right;font-size:13.5px;font-weight:600;color:var(--text-secondary);white-space:nowrap;}
+.an-delta.good{color:var(--green);}
+.an-delta.bad{color:var(--red);}
+.analysis-row.expandable::after{margin-left:-6px;}
+.analysis-top .tx-card{background:var(--bg-card);border-radius:24px;overflow:hidden;}
+.chart-wrap .chart-host{background:var(--bg-card);border-radius:24px;padding:18px;margin-bottom:0;}
+.chart-wrap .chart-host:empty{display:none;}
+#tab-analysis .chart-wrap{margin-bottom:16px;}
+
+/* ---- เพิ่มด่วน ---- */
+.qa-head{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:6px;}
+.qa-head h2{font-size:24px;margin:0;}
+.qa-head small{display:block;font-size:14px;color:var(--text-secondary);padding-bottom:8px;}
+.qa-head img{height:78px;flex:none;}
+.qa-row{display:flex;align-items:center;gap:12px;padding:7px 0;}
+.qa-main{flex:1;min-width:0;display:flex;align-items:center;gap:12px;border:none;background:none;color:inherit;padding:0;text-align:left;cursor:pointer;min-height:46px;}
+.qa-main b{font-size:16.5px;font-weight:600;white-space:nowrap;}
+.qa-main .tx-name,.qa-main .tx-account{display:block;}
+.qa-main .saved{color:var(--green);}
+.qa-add,.qa-undo{flex:none;height:46px;border:none;border-radius:15px;cursor:pointer;}
+.qa-add{width:46px;font-size:27px;line-height:1;font-weight:500;background:var(--gold);color:var(--on-gold);}
+:root[data-theme="piggy"] .qa-add{background:#d9527b;color:#fff;}
+.qa-undo{padding:0 13px;font-size:14px;font-weight:600;background:var(--bg-card-alt);color:var(--text-primary);}
+.qa-undo:disabled{opacity:.6;}
+#quickFullBtn{margin-top:12px;}
+#quickList .empty-state{padding:28px 10px;}
+
+/* ---- เลือกเดือน ---- */
+.mp-head{display:flex;justify-content:space-between;align-items:center;font-size:18px;margin-bottom:10px;}
+.mp-head .nav-arrow{width:48px;height:44px;font-size:24px;}
+.mp-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;}
+.mp-grid button{height:50px;border:none;border-radius:16px;background:var(--bg-card-alt);color:var(--text-primary);font-size:15.5px;font-weight:500;cursor:pointer;}
+.mp-grid button.now{box-shadow:inset 0 0 0 2px var(--accent);}
+.mp-grid button.selected{background:var(--accent);color:var(--on-accent);font-weight:700;}
+.mp-btns{display:flex;gap:8px;margin-top:14px;}
+@media (max-width:374px){.hero-amount{font-size:40px;}.hero-pig{height:84px;}.happy-chip b{font-size:14.5px;}}
+.asset-card + .asset-card{margin-top:8px;}
+#tab-analysis .chart-wrap{margin-top:16px;}

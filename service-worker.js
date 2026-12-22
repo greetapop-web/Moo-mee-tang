@@ -9,7 +9,7 @@
  */
 
 // เปลี่ยนเลขเวอร์ชันนี้ทุกครั้งที่แก้ไฟล์หน้าตาแอป เพื่อบังคับให้เครื่องโหลดของใหม่
-const CACHE_NAME = 'moo-mee-tang-v39';
+const CACHE_NAME = 'moo-mee-tang-v40';
 
 const APP_SHELL = [
   './',
@@ -18,6 +18,8 @@ const APP_SHELL = [
   './config.js',
   './app.js',
   './icons.js',
+  './font-thai.woff2',
+  './font-latin.woff2',
   './img/pig-card.png',
   './img/pig-hug.png',
   './img/pig-sleep.png',
