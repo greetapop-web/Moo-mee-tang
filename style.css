@@ -1135,3 +1135,16 @@ button.delta-pill{min-height:38px;cursor:pointer;}
 #dayList .tx-row:active{background:var(--bg-card-alt);}
 #dayList .tx-icon{width:40px;height:40px;border-radius:13px;font-size:19px;}
 @media (prefers-reduced-motion:reduce){.dh-chev{transition:none;}}
+
+/* ===== v43: ลดงานวาดของเครื่อง ===== */
+/* น้องหมูขยับตอนเปิดหน้า 2 รอบแล้วหยุด (เดิมขยับตลอด ทำให้เครื่องวาดใหม่ไม่หยุด โดยเฉพาะตอนประหยัดพลังงาน) */
+.pig-deco,.empty-pig,.about-pig,.more-hello img,.analysis-pig,.tx-pig,.hero-pig,.modal-pig,.title-pig{animation-iteration-count:2;}
+/* ฉากมืดหลังหน้าต่าง: จางด้วย opacity (ให้ GPU ทำ) แทนการเปลี่ยนสีพื้นทั้งจอทุกเฟรม */
+.modal-overlay{background:none;}
+.modal-overlay::before{content:"";position:absolute;inset:0;z-index:-1;background:rgba(0,0,0,.6);pointer-events:none;}
+@keyframes dim-in{from{opacity:0}}
+@keyframes dim-out{to{opacity:0}}
+.modal-overlay.open,.modal-overlay.closing{animation:none;}
+.modal-overlay.open::before{animation:dim-in .22s ease-out;}
+.modal-overlay.closing::before{animation:dim-out .2s ease-in forwards;}
+@media (prefers-reduced-motion:reduce){.modal-overlay::before{animation:none !important;}}

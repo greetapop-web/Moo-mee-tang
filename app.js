@@ -8,7 +8,7 @@
  *  4. หลังส่งคิวสำเร็จ จะดึงข้อมูลจริงจากชีตมาทับ เพื่อให้ตัวเลขตรงกับชีตเสมอ (ชีตคือความจริง)
  */
 
-var APP_VERSION = '2026-12-23-pwa-42';
+var APP_VERSION = '2026-12-23-pwa-43';
 
 // ค่าทั่วไปจาก config.js (ไม่มีความลับ) + ลิงก์/โทเค็นที่โหลดจากเครื่องตอนเริ่มระบบ
 var CONFIG = window.MOO_MEE_TANG_CONFIG || {};
@@ -469,6 +469,11 @@ function kvGet(key) {
   return idbRun('kv', 'readonly', function (s) { return s.get(key); })
     .then(function (row) { return row ? row.value : undefined; });
 }
+/** เขียนหลายแถวในรอบเดียว — เร็วกว่าเปิดรอบใหม่ทีละแถวมากบน iPhone */
+function putMany(store, rows) {
+  if (!rows.length) return Promise.resolve();
+  return idbRun(store, 'readwrite', function (s) { rows.forEach(function (r) { s.put(r); }); return null; });
+}
 function kvSet(key, value) {
   return idbRun('kv', 'readwrite', function (s) { return s.put({ key: key, value: value }); });
 }
@@ -798,12 +803,17 @@ function performWrite(action, args, localMutation, label, uid) {
     try { localMutation(); } catch (e) { console.warn('local mutation failed', e); }
   }
 
-  return persistLocalState()
-    .then(function () { return outboxAdd({ action: action, args: args, label: label, createdAt: Date.now(), uid: uid }); })
+  // (v43) วาดหน้าจอทันที ไม่รอเขียนลงเครื่อง (ใช้ microtask เพื่อให้โค้ดที่เรียกตั้งค่าของมันเสร็จก่อน)
+  var painted = Promise.resolve().then(renderCurrentTab);
+  // คิวส่งขึ้นชีตสำคัญสุด จึงเขียนก่อนและรอให้เสร็จ · สำเนาหน้าจอเขียนตามหลังแบบไม่ต้องรอ
+  var queued = outboxAdd({ action: action, args: args, label: label, createdAt: Date.now(), uid: uid });
+  persistLocalState().catch(function (e) { console.warn('persist failed', e); });
+
+  return painted
+    .then(function () { return queued; })
     .then(function () { return refreshOutboxCount(); })
     .then(function () {
       renderSyncStatus();
-      renderCurrentTab();
       if (isOnline()) {
         // ไม่ await ตรงนี้ เพื่อให้ UI ไม่ค้างรอเน็ต
         fullSync({ quick: true });
@@ -812,16 +822,15 @@ function performWrite(action, args, localMutation, label, uid) {
 }
 
 function persistLocalState() {
-  var writes = [
-    kvSet('categories', state.categories),
-    kvSet('assetsOverview', state.assetsOverview),
-    kvSet('scheduled', state.scheduled || []),
-    kvSet('slipRules', state.slipRules || [])
-  ];
-  Object.keys(state.months).forEach(function (k) {
-    writes.push(monthSet(k, state.months[k]));
-  });
-  return Promise.all(writes);
+  return Promise.all([
+    putMany('kv', [
+      { key: 'categories', value: state.categories },
+      { key: 'assetsOverview', value: state.assetsOverview },
+      { key: 'scheduled', value: state.scheduled || [] },
+      { key: 'slipRules', value: state.slipRules || [] }
+    ]),
+    putMany('months', Object.keys(state.months).map(function (k) { return { key: k, value: state.months[k] }; }))
+  ]);
 }
 
 // ===================== อัปเดตข้อมูลในเครื่อง (ให้ตรงกับที่เซิร์ฟเวอร์จะทำ) =====================
@@ -1408,6 +1417,7 @@ function renderHome() {
     header.addEventListener('click', function () {
       var open = !group.classList.contains('open');
       dayOpen[day.key] = open;
+      if (open) fill();
       group.classList.toggle('open', open);
       header.setAttribute('aria-expanded', String(open));
       syncAllBtn();
@@ -1417,6 +1427,11 @@ function renderHome() {
     var card = document.createElement('div');
     card.className = 'tx-card';
 
+    // (v43) วันที่พับอยู่ยังไม่ต้องสร้างแถว สร้างตอนกางครั้งแรก
+    var filled = false;
+    var fill = function () {
+    if (filled) return;
+    filled = true;
     day.items.slice().reverse().forEach(function (item) {
       var row = document.createElement('div');
       row.className = 'tx-row' + (item.pending ? ' pending' : '');
@@ -1445,6 +1460,8 @@ function renderHome() {
 
       card.appendChild(row);
     });
+    };
+    if (isDayOpen(day, dayIndex)) fill();
 
     group.appendChild(card);
     container.appendChild(group);
