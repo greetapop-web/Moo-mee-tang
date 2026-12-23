@@ -8,7 +8,7 @@
  *  4. หลังส่งคิวสำเร็จ จะดึงข้อมูลจริงจากชีตมาทับ เพื่อให้ตัวเลขตรงกับชีตเสมอ (ชีตคือความจริง)
  */
 
-var APP_VERSION = '2026-12-22-pwa-41';
+var APP_VERSION = '2026-12-23-pwa-42';
 
 // ค่าทั่วไปจาก config.js (ไม่มีความลับ) + ลิงก์/โทเค็นที่โหลดจากเครื่องตอนเริ่มระบบ
 var CONFIG = window.MOO_MEE_TANG_CONFIG || {};
@@ -1371,14 +1371,47 @@ function renderHome() {
   }
   empty.hidden = true;
 
-  days.forEach(function (day) {
-    var group = document.createElement('div');
-    group.className = 'day-group';
+  // (v42) การ์ดต่อวัน: วันนี้กับเมื่อวานกางไว้ วันเก่ากว่านั้นพับเหลือบรรทัดเดียว แตะหัวการ์ดเพื่อกาง/พับ
+  var yd = new Date(); yd.setDate(yd.getDate() - 1);
+  var recentFrom = toDateStr(yd);
+  var hasRecent = days.some(function (d) { return d.key >= recentFrom; });
+  var isDayOpen = function (day, i) {
+    if (days.length === 1) return true;
+    if (dayOpen[day.key] !== undefined) return dayOpen[day.key];
+    return day.key >= recentFrom || (!hasRecent && i === 0);
+  };
+  if (days.length > 2) {
+    var bar = document.createElement('div');
+    bar.className = 'day-tools';
+    bar.innerHTML = '<b>รายการ</b><button type="button" id="dayAllBtn"></button>';
+    container.appendChild(bar);
+    bar.querySelector('button').addEventListener('click', function () {
+      var open = !days.every(isDayOpen);
+      days.forEach(function (d) { dayOpen[d.key] = open; });
+      renderHome();
+    });
+  }
+  var syncAllBtn = function () {
+    if ($('dayAllBtn')) $('dayAllBtn').textContent = days.every(isDayOpen) ? 'พับทั้งหมด' : 'กางทั้งหมด';
+  };
+  syncAllBtn();
 
-    var header = document.createElement('div');
+  days.forEach(function (day, dayIndex) {
+    var group = document.createElement('div');
+    group.className = 'day-group' + (day.key === todayStr() ? ' today' : '') + (isDayOpen(day, dayIndex) ? ' open' : '');
+
+    var header = document.createElement('button');
+    header.type = 'button';
     header.className = 'day-header';
-    header.innerHTML = '<b>' + escapeHtml(dayHeading(day)) + '</b>' +
-      '<span>' + (day.expense ? escapeHtml(formatBaht(day.expense)) : '') + '</span>';
+    header.innerHTML = dayHeaderHtml(day);
+    header.setAttribute('aria-expanded', String(isDayOpen(day, dayIndex)));
+    header.addEventListener('click', function () {
+      var open = !group.classList.contains('open');
+      dayOpen[day.key] = open;
+      group.classList.toggle('open', open);
+      header.setAttribute('aria-expanded', String(open));
+      syncAllBtn();
+    });
     group.appendChild(header);
 
     var card = document.createElement('div');
@@ -1904,10 +1937,27 @@ function catColor(type, name) {
   return PALETTE[0];
 }
 
-function dayHeading(day) {
-  if (day.key === todayStr()) return 'วันนี้ · ' + day.label;
-  var y = new Date(); y.setDate(y.getDate() - 1);
-  return day.key === toDateStr(y) ? 'เมื่อวาน · ' + day.label : day.label;
+var dayOpen = {};   // วันที่ผู้ใช้แตะกาง/พับเอง (จำไว้จนกว่าจะปิดแอป)
+var THAI_DAYS_FULL = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัส', 'ศุกร์', 'เสาร์'];
+
+/** หัวการ์ดของแต่ละวัน: ชื่อวัน · อีโมจิของรายการในวันนั้น (เห็นตอนพับ) · ยอดจ่ายรวม */
+function dayHeaderHtml(day) {
+  var d = parseDateStr(day.key), y = new Date();
+  y.setDate(y.getDate() - 1);
+  var full = THAI_DAYS_FULL[d.getDay()], date = d.getDate() + ' ' + THAI_MONTHS_SHORT[d.getMonth()];
+  var rel = day.key === todayStr() ? 'วันนี้' : (day.key === toDateStr(y) ? 'เมื่อวาน' : '');
+  var icons = [], items = (day.items || []).slice().reverse();
+  items.forEach(function (it) {
+    var h = iconHtml(it.type === 'transfer' ? '🔁' : categoryIcon(it.type, it.category));
+    if (icons.indexOf(h) < 0) icons.push(h);
+  });
+  var shown = icons.slice(0, 3);
+  var more = icons.length - shown.length;
+  return '<span class="dh-name"><b>' + (rel || full) + '</b><small>' + (rel ? full + ' ' : '') + date +
+      (day.income ? ' · <i>รับ ' + escapeHtml(formatBaht(day.income)) + '</i>' : '') + '</small></span>' +
+    '<span class="dh-icons">' + shown.map(function (h) { return '<span>' + h + '</span>'; }).join('') + (more ? '<em>+' + more + '</em>' : '') + '</span>' +
+    '<span class="dh-sum">' + (day.expense ? escapeHtml(formatBaht(day.expense)) : '') + '</span>' +
+    '<svg viewBox="0 0 24 24" class="ln dh-chev"><path d="M6 9l6 6 6-6"/></svg>';
 }
 
 // ===================== (v40) เทียบกับเดือนที่แล้ว =====================
@@ -2897,6 +2947,7 @@ function saveTransaction() {
   state.monthIndex = d.getMonth();
   saveLastTx(tx);
   if (homeView() === 'calendar') state.selectedDay = tx.dateStr;
+  dayOpen[tx.dateStr] = true;   // บันทึกลงวันไหน กางวันนั้นให้เห็นรายการ
 
   performWrite('addTransaction', [txForSheet(tx)], function () { addTransactionLocal(tx); },
     tx.type === 'transfer' ? 'โอน ' + tx.account + ' → ' + tx.toAccount : 'บันทึก ' + tx.category

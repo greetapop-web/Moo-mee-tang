@@ -1104,3 +1104,34 @@ button.delta-pill{min-height:38px;cursor:pointer;}
 .happy-chip .hc-name{font-size:12.5px;color:var(--text-primary);opacity:.85;}
 .happy-chip b{display:block;font-size:16px;font-weight:700;letter-spacing:-.2px;}
 .happy-chip b.long{font-size:13.5px;}
+
+/* ===== v42: แบ่งวันเป็นการ์ด · วันเก่าพับได้ ===== */
+.day-tools{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:15.5px;}
+.day-tools b{font-weight:600;}
+.day-tools button{min-height:40px;padding:0 4px 0 16px;border:none;background:none;color:var(--accent);font-size:14.5px;font-weight:600;cursor:pointer;}
+#dayList .day-group{background:var(--bg-card);border-radius:22px;overflow:hidden;margin-bottom:10px;}
+#dayList .day-group.open{margin-bottom:16px;}
+#dayList .day-header{display:flex;align-items:center;gap:10px;width:100%;min-height:58px;margin:0;padding:8px 14px;border:none;background:none;
+  color:var(--text-primary);text-align:left;cursor:pointer;}
+#dayList .open .day-header{min-height:46px;background:var(--bg-card-alt);}
+#dayList .today .day-header{background:color-mix(in srgb,var(--accent) 24%,var(--bg-card));}
+.dh-name{flex:none;}
+.dh-name b{font-size:16px;font-weight:700;}
+.dh-name small{display:block;font-size:13px;color:var(--text-secondary);}
+.dh-name small i{font-style:normal;color:var(--green);}
+.open .dh-name small{display:inline;margin-left:7px;}
+.today .dh-name small{color:var(--text-primary);opacity:.75;}
+.dh-icons{flex:1;min-width:0;display:flex;justify-content:flex-end;align-items:center;gap:5px;overflow:hidden;}
+.dh-icons span{flex:none;display:grid;place-items:center;width:23px;height:23px;font-size:18px;line-height:1;}
+.dh-icons img{width:22px;height:22px;border-radius:6px;object-fit:cover;}
+.dh-icons em{font-style:normal;font-size:13px;color:var(--text-secondary);}
+.open .dh-icons>*{display:none;}
+.dh-sum{flex:none;font-size:16.5px;font-weight:700;white-space:nowrap;}
+.dh-chev{flex:none;width:18px;height:18px;color:var(--text-secondary);transition:transform .2s;}
+.open .dh-chev{transform:rotate(180deg);}
+#dayList .day-group:not(.open) .tx-card{display:none;}
+#dayList .tx-card{padding:4px 0;}
+#dayList .tx-row{padding:7px 14px;margin:0;border-radius:0;min-height:56px;}
+#dayList .tx-row:active{background:var(--bg-card-alt);}
+#dayList .tx-icon{width:40px;height:40px;border-radius:13px;font-size:19px;}
+@media (prefers-reduced-motion:reduce){.dh-chev{transition:none;}}
