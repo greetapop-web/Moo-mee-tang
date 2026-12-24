@@ -1148,3 +1148,14 @@ button.delta-pill{min-height:38px;cursor:pointer;}
 .modal-overlay.open::before{animation:dim-in .22s ease-out;}
 .modal-overlay.closing::before{animation:dim-out .2s ease-in forwards;}
 @media (prefers-reduced-motion:reduce){.modal-overlay::before{animation:none !important;}}
+
+/* ===== v44: หน้าต่างเปิด/ปิดสั้นและนิ่ง (iPhone โหมดประหยัดแบตล็อกแอนิเมชันไว้ 30 ภาพ/วิ การเลื่อนยาวทั้งจอจึงดูกระตุก) ===== */
+.modal-overlay.open .modal,.modal-overlay.closing .modal{animation:none;}
+.modal-overlay.open::before,.modal-overlay.closing::before{animation:none;}
+.modal-overlay .modal{transition:transform .15s ease-out,opacity .12s ease-out;}
+.modal-overlay::before{transition:opacity .13s ease-out;}
+.modal-overlay.pre .modal,.modal-overlay.closing .modal{transform:translateY(26px);opacity:0;}
+.modal-overlay.pre::before,.modal-overlay.closing::before{opacity:0;}
+.modal-overlay.pre .modal,.modal-overlay.pre::before{transition:none;}
+.modal-overlay.closing{pointer-events:none;}
+@media (prefers-reduced-motion:reduce){.modal-overlay .modal,.modal-overlay::before{transition:none;}}

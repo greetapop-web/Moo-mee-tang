@@ -8,7 +8,7 @@
  *  4. หลังส่งคิวสำเร็จ จะดึงข้อมูลจริงจากชีตมาทับ เพื่อให้ตัวเลขตรงกับชีตเสมอ (ชีตคือความจริง)
  */
 
-var APP_VERSION = '2026-12-23-pwa-43';
+var APP_VERSION = '2026-12-24-pwa-44';
 
 // ค่าทั่วไปจาก config.js (ไม่มีความลับ) + ลิงก์/โทเค็นที่โหลดจากเครื่องตอนเริ่มระบบ
 var CONFIG = window.MOO_MEE_TANG_CONFIG || {};
@@ -1128,7 +1128,14 @@ function currentMonth() {
   return state.months[monthKey(state.year, state.monthIndex)];
 }
 
+var dataStamp = 0;    // ขยับทุกครั้งที่ข้อมูล/เดือน/ธีมเปลี่ยน
+var tabStamp = {};    // แต่ละแท็บวาดจากข้อมูลชุดไหนไปแล้ว
 function renderCurrentTab() {
+  dataStamp++;
+  renderTabNow();
+}
+function renderTabNow() {
+  tabStamp[state.tab] = dataStamp + '|' + todayStr();
   updateMonthLabel();
   if (state.tab === 'home') renderHome();
   else if (state.tab === 'assets') renderAssets();
@@ -2605,8 +2612,12 @@ function getCurrentTxType() {
 function openModal(id) {
   var el = $(id);
   clearTimeout(el._closeTimer);
+  // (v44) เริ่มจากสถานะ "ซ่อน" จริง ๆ แล้วค่อยเผยออกมา — เดิม iPhone วาดหน้าต่างเต็มจอแวบหนึ่งก่อนเริ่มเลื่อน
+  var fresh = !el.classList.contains('open');
+  if (fresh) el.classList.add('pre');
   el.classList.remove('closing');
   el.classList.add('open');
+  if (fresh) { void el.offsetHeight; el.classList.remove('pre'); }
 }
 function closeModal(id) {
   var el = $(id);
@@ -2617,7 +2628,7 @@ function closeModal(id) {
   setTimeout(settleViewport, 60);
   el.classList.add('closing');
   clearTimeout(el._closeTimer);
-  el._closeTimer = setTimeout(function () { el.classList.remove('open', 'closing'); }, 200);
+  el._closeTimer = setTimeout(function () { el.classList.remove('open', 'closing'); }, 150);
   if (id === 'txModal') hideCalc();
 }
 
@@ -2913,6 +2924,8 @@ function saveTransaction() {
   $('saveTxBtn').disabled = true;
   var release = function () { txSaving = false; $('saveTxBtn').disabled = false; };
 
+  var saveFailed = function (err) { console.warn('save failed', err); showToast('⚠️ บันทึกลงเครื่องไม่สำเร็จ ลองใหม่อีกครั้ง'); };
+
   // เด้งไปเดือนของรายการที่เพิ่ง [บันทึก] เพื่อให้เห็นผลทันทีถ้าบันทึกย้อนเดือน
   var d = parseDateStr(tx.dateStr);
 
@@ -2921,14 +2934,14 @@ function saveTransaction() {
     saveLastTx(tx);
     state.year = d.getFullYear();
     state.monthIndex = d.getMonth();
+    txEdit = null;
+    closeModal('txModal');
     performWrite('updateTransaction', [ed.sheetName, ed.item.rowIndex, expectedOf(ed.item, ed.dateStr), txForSheet(tx)], function () {
       deleteTransactionLocal(ed.monthKey, ed.item.rowIndex);
       addTransactionLocal(tx);
     }, 'แก้ไข ' + ed.item.category).then(function () {
-      txEdit = null;
-      closeModal('txModal');
       showToast(isOnline() ? 'แก้ไขรายการแล้ว' : 'แก้ไขในเครื่องแล้ว จะซิงก์ให้เมื่อมีเน็ต');
-    }).then(release, release);
+    }).catch(saveFailed).then(release, release);
     return;
   }
 
@@ -2966,14 +2979,14 @@ function saveTransaction() {
   if (homeView() === 'calendar') state.selectedDay = tx.dateStr;
   dayOpen[tx.dateStr] = true;   // บันทึกลงวันไหน กางวันนั้นให้เห็นรายการ
 
+  closeModal('txModal');   // (v44) ปิดเลย ส่วนการบันทึกทำต่อเบื้องหลัง
   performWrite('addTransaction', [txForSheet(tx)], function () { addTransactionLocal(tx); },
     tx.type === 'transfer' ? 'โอน ' + tx.account + ' → ' + tx.toAccount : 'บันทึก ' + tx.category
   ).then(function () {
-    closeModal('txModal');
     var what = tx.type === 'transfer' ? 'โอนเงินแล้ว' : 'บันทึกรายการแล้ว';
     showToast(isOnline() ? what : 'บันทึกลงเครื่องแล้ว จะซิงก์ให้เมื่อมีเน็ต');
     if (slipSession) afterSlipSaved(tx);
-  }).then(release, release);
+  }).catch(saveFailed).then(release, release);
 }
 
 // ===================== อ่านสลิป / ใบเสร็จ ด้วย Gemini =====================
@@ -3560,7 +3573,8 @@ function switchTab(tab) {
   document.querySelectorAll('.tab-panel').forEach(function (p) { p.classList.remove('active'); });
   $('tab-' + tab).classList.add('active');
   $('monthNav').hidden = !(tab === 'home' || tab === 'analysis');
-  renderCurrentTab();
+  // (v44) ข้อมูลไม่เปลี่ยนตั้งแต่วาดครั้งก่อน = โชว์ของเดิมได้เลย ไม่ต้องสร้างใหม่ทั้งหน้า
+  if (tab === 'more' || tabStamp[tab] !== dataStamp + '|' + todayStr()) renderTabNow();
 }
 
 function goToMonth(y, m) {
@@ -3581,7 +3595,17 @@ function goToMonth(y, m) {
 
 function bindEvents() {
   document.querySelectorAll('.nav-btn').forEach(function (btn) {
-    btn.addEventListener('click', function () { switchTab(btn.dataset.tab); });
+    // (v44) สลับแท็บตั้งแต่นิ้วแตะ ไม่รอยกนิ้ว · click ที่ตามมาของนิ้วเดิมไม่ต้องทำซ้ำ
+    var downAt = 0;
+    btn.addEventListener('pointerdown', function (e) {
+      if (e.button) return;
+      downAt = Date.now();
+      switchTab(btn.dataset.tab);
+    });
+    btn.addEventListener('click', function () {
+      if (Date.now() - downAt > 1500) switchTab(btn.dataset.tab);
+      downAt = 0;
+    });
   });
 
   on('closeAssetHistoryBtn', 'click', function () { closeModal('assetHistoryModal'); });
@@ -3613,6 +3637,7 @@ function bindEvents() {
   });
   on('homeCompare', 'click', function () {
     state.analysisType = 'expense';
+    tabStamp.analysis = null;
     document.querySelectorAll('#analysisSegment .seg-btn').forEach(function (b) { b.classList.toggle('active', b.dataset.type === 'expense'); });
     switchTab('analysis');
   });
