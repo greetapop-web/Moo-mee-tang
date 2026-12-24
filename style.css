@@ -6,7 +6,7 @@
   --bg-page:#0e1416; --bg-card:#182023; --bg-card-alt:#212b2f; --border:#2a363a;
   --header-start:#123f49; --header-end:#17616f; --header-text:#ffffff;
   --text-primary:#f1f5f5; --text-secondary:#9cabad;
-  --green:#6fdc9a; --red:#ff9185; --gold:#f2c14e; --on-gold:#1a1300;
+  --green:#6fdc9a; --red:#ff7d76; --gold:#f2c14e; --on-gold:#1a1300;
   --accent:#5cc8d6; --on-accent:#06171a;
   --toast-bg:#2c383c; --toast-text:#f2f3f5; --shadow:rgba(0,0,0,0.45); --nav-active:var(--accent);
   color-scheme:dark;
@@ -1159,3 +1159,9 @@ button.delta-pill{min-height:38px;cursor:pointer;}
 .modal-overlay.pre .modal,.modal-overlay.pre::before{transition:none;}
 .modal-overlay.closing{pointer-events:none;}
 @media (prefers-reduced-motion:reduce){.modal-overlay .modal,.modal-overlay::before{transition:none;}}
+
+/* ===== v45: สีตัวเลขบอกประเภท — จ่ายแดง · รับเขียว · โอนฟ้า ===== */
+.tx-amount.expense,.top-amount.expense,.dh-sum,#homeExpense{color:var(--red);}
+.tx-amount.income{color:var(--green);}
+.tx-amount.transfer{color:var(--transfer);}
+:root:is([data-theme="pink"],[data-theme="mint"],[data-theme="sky"],[data-theme="piggy"]) .dh-sum{color:color-mix(in srgb,var(--red) 80%,#000);}
