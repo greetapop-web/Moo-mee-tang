@@ -9,7 +9,7 @@
  */
 
 // เปลี่ยนเลขเวอร์ชันนี้ทุกครั้งที่แก้ไฟล์หน้าตาแอป เพื่อบังคับให้เครื่องโหลดของใหม่
-const CACHE_NAME = 'moo-mee-tang-v45';
+const CACHE_NAME = 'moo-mee-tang-v46';
 
 const APP_SHELL = [
   './',
@@ -67,17 +67,9 @@ self.addEventListener('fetch', (event) => {
 
   event.respondWith(
     caches.match(req).then((cached) => {
-      if (cached) {
-        // มีในเครื่องแล้ว — ใช้เลยเพื่อความเร็ว แล้วค่อยแอบอัปเดตไว้ใช้รอบหน้า
-        fetch(req, { cache: 'no-cache' })
-          .then((res) => {
-            if (res && res.ok) {
-              caches.open(CACHE_NAME).then((cache) => cache.put(req, res.clone()));
-            }
-          })
-          .catch(() => { /* ออฟไลน์อยู่ ไม่เป็นไร ของในเครื่องยังใช้ได้ */ });
-        return cached;
-      }
+      // (v46) มีในเครื่องแล้วใช้เลย ไม่ดึงซ้ำเบื้องหลัง — เดิมเปิดแอปทีไรก็โหลดทุกไฟล์ใหม่ แย่งเน็ตกับการซิงก์
+      // ไฟล์เปลี่ยนเมื่อไหร่ เลข CACHE_NAME ต้องขยับเสมอ เครื่องจะโหลดชุดใหม่ทั้งชุดเอง
+      if (cached) return cached;
 
       return fetch(req)
         .then((res) => {

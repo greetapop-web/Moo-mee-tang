@@ -8,7 +8,7 @@
  *  4. หลังส่งคิวสำเร็จ จะดึงข้อมูลจริงจากชีตมาทับ เพื่อให้ตัวเลขตรงกับชีตเสมอ (ชีตคือความจริง)
  */
 
-var APP_VERSION = '2026-12-24-pwa-45';
+var APP_VERSION = '2026-12-29-pwa-46';
 
 // ค่าทั่วไปจาก config.js (ไม่มีความลับ) + ลิงก์/โทเค็นที่โหลดจากเครื่องตอนเริ่มระบบ
 var CONFIG = window.MOO_MEE_TANG_CONFIG || {};
@@ -35,6 +35,8 @@ function saveConnection(url, token) {
 }
 
 function clearConnection() {
+  booted = false; clearTimeout(snapTimer);   // ห้ามเขียนสำเนากลับหลังล้างแล้ว
+  try { localStorage.removeItem(SNAP_KEY); } catch (e) { /* ไม่เป็นไร */ }
   try { localStorage.removeItem(CONNECTION_KEY); } catch (e) { /* ไม่เป็นไร */ }
 }
 
@@ -624,6 +626,7 @@ function applyBootstrap(data) {
       state.lastSync = new Date().toISOString();
       state.lastError = null;
       writes.push(kvSet('lastSync', state.lastSync));
+      saveSnapSoon();
 
       return Promise.all(writes);
     })
@@ -649,6 +652,7 @@ function fetchMonth(year, monthIndex) {
       var key = monthKey(year, monthIndex);
       normalizeMonthNotes(data);
       state.months[key] = data;
+      saveSnapSoon();
       return monthSet(key, data).then(function () { return data; });
     });
 }
@@ -799,6 +803,8 @@ function refreshOutboxCount() {
  * @param label ข้อความสั้น ๆ ไว้อ้างอิงเวลาแจ้งเตือนว่าอะไรซิงก์ไม่ผ่าน
  */
 function performWrite(action, args, localMutation, label, uid) {
+  // (v46) กดบันทึกในเสี้ยววินาทีแรกหลังเปิดแอป: รอข้อมูลจริงในเครื่องโหลดเสร็จก่อน แล้วค่อยทำ
+  if (!booted) return bootReady.then(function () { return performWrite(action, args, localMutation, label, uid); });
   if (localMutation) {
     try { localMutation(); } catch (e) { console.warn('local mutation failed', e); }
   }
@@ -821,7 +827,53 @@ function performWrite(action, args, localMutation, label, uid) {
     });
 }
 
+// ===================== (v46) ภาพล่าสุดสำหรับเปิดแอปไว =====================
+// ฐานข้อมูลในเครื่อง (IndexedDB) บน iPhone ตื่นช้าตอนเปิดแอปใหม่ จึงเก็บสำเนาย่อของข้อมูลล่าสุดไว้ใน localStorage
+// ซึ่งอ่านได้ทันที ใช้วาดหน้าแรกก่อน แล้วค่อยแทนด้วยข้อมูลจริงเมื่อฐานข้อมูลพร้อม (ข้อมูลจริงถูกต้องกว่าเสมอ)
+var SNAP_KEY = 'moo-mee-tang-snap';
+var SNAP_MAX = 1500000;
+var booted = false;
+var bootDone;
+var bootReady = new Promise(function (res) { bootDone = res; });
+var snapTimer = null;
+
+function snapString() {
+  var n = new Date(), p = new Date(n.getFullYear(), n.getMonth() - 1, 1), months = {};
+  [monthKey(n.getFullYear(), n.getMonth()), monthKey(p.getFullYear(), p.getMonth())].forEach(function (k) {
+    if (state.months[k]) months[k] = state.months[k];
+  });
+  return JSON.stringify({ categories: state.categories, assetsOverview: state.assetsOverview,
+    scheduled: state.scheduled || [], months: months });
+}
+function saveSnapNow() {
+  clearTimeout(snapTimer); snapTimer = null;
+  if (!booted) return;
+  try {
+    var str = snapString();
+    if (str.length > SNAP_MAX) localStorage.removeItem(SNAP_KEY);
+    else localStorage.setItem(SNAP_KEY, str);
+  } catch (e) {
+    try { localStorage.removeItem(SNAP_KEY); } catch (e2) { /* ไม่เป็นไร */ }
+  }
+}
+function saveSnapSoon() { clearTimeout(snapTimer); snapTimer = setTimeout(saveSnapNow, 600); }
+/** คืนข้อความที่เก็บไว้ ถ้านำมาใส่ state ได้ ไม่งั้นคืน null */
+function restoreSnap() {
+  var str = lsGet(SNAP_KEY);
+  if (!str) return null;
+  try {
+    var d = JSON.parse(str);
+    if (!d.categories || !d.assetsOverview || !d.months || !Object.keys(d.months).length) return null;
+    state.categories = d.categories;
+    state.assetsOverview = d.assetsOverview;
+    state.scheduled = d.scheduled;
+    state.months = d.months;
+    return str;
+  } catch (e) { return null; }
+}
+
 function persistLocalState() {
+  saveSnapSoon();
   return Promise.all([
     putMany('kv', [
       { key: 'categories', value: state.categories },
@@ -1999,7 +2051,7 @@ function monthCompare(y, m, type) {
     days: new Date(y, m + 1, 0).getDate(), prevDays: new Date(py, pm + 1, 0).getDate(), ready: false };
   if (!prev) {
     var k = monthKey(py, pm);
-    if (!prevTried[k] && isOnline()) {
+    if (booted && !prevTried[k] && isOnline()) {
       prevTried[k] = true;
       fetchMonth(py, pm).then(function () { renderCurrentTab(); })
         .catch(function (err) { console.warn('fetch previous month failed', err); });
@@ -3864,7 +3916,8 @@ function bindEvents() {
 
   // กลับมาเปิดแอปอีกครั้ง (สลับจากแอปอื่น) ก็ซิงก์ให้สดเสมอ
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden && isOnline()) checkForChanges();
+    if (document.hidden && snapTimer) saveSnapNow();
+    if (booted && !document.hidden && isOnline()) checkForChanges();
   });
   // เปิดแอปค้างไว้ = เช็กของใหม่ (เช่นจากตังค์กัน) ให้เองเป็นระยะ
   setInterval(function () {
@@ -3986,18 +4039,23 @@ function init() {
   }
   CONFIG.API_URL = conn.url;
   CONFIG.API_TOKEN = conn.token;
+  var opening = openDb();          // ปลุกฐานข้อมูลก่อนเลย ระหว่างนั้นวาดหน้าจอไปพลาง
+  var snap = restoreSnap();
   $('app').hidden = false;
 
   bindEvents();
+  if (snap) { renderSyncStatus(); renderCurrentTab(); }
   setTxDate(todayStr());
   $('appVersion').textContent = APP_VERSION;
 
-  openDb()
+  opening
     .then(loadFromLocal)
     .then(function () {
+      booted = true;
       // แสดงข้อมูลที่มีในเครื่องทันที (ไม่ต้องรอเน็ต) แล้วค่อยซิงก์เบื้องหลัง
       renderSyncStatus();
-      renderCurrentTab();
+      if (snapString() !== snap) { renderCurrentTab(); saveSnapSoon(); }   // เหมือนที่วาดไปแล้ว = ไม่ต้องวาดซ้ำ
+      bootDone();
       state.dataVersion = lsGet('mmt-data-ver') || '';
       if (isOnline()) checkForChanges();
     })

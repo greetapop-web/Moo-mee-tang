@@ -5,8 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
   <title>Moo Mee Tang</title>
 
+  <!-- (v46) ใส่สีพื้นของธีมตั้งแต่เฟรมแรก ไม่ให้จอว่างแวบตอนเปิด -->
+  <style>html{background:#0e1416}html[data-theme=pink]{background:#fff6f3}html[data-theme=mint]{background:#f2f8f3}html[data-theme=sky]{background:#f2f6fc}html[data-theme=violet]{background:#14111c}html[data-theme=black]{background:#000}html[data-theme=piggy]{background:#f1f9ee}</style>
+  <script>try{var t=localStorage.getItem('moo-mee-tang-theme');if(t&&t!=='teal')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
   <link rel="manifest" href="manifest.json">
   <link rel="preload" href="font-thai.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="font-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
 
   <!-- ทำให้เปิดจากไอคอนหน้าจอโฮมแล้วเต็มจอเหมือนแอปจริง (iOS) -->
